@@ -142,6 +142,7 @@ def cross_validate_model(
     target_column=DEFAULT_TARGET,
     n_splits=5,
     random_state=DEFAULT_RANDOM_STATE,
+    return_train_score=True,
 ):
     """
     K-fold cross-validation of ``estimator`` (default RandomForest).
@@ -151,12 +152,16 @@ def cross_validate_model(
     reports the spread, so you can judge real predictive power before relying on
     the model to guide seed selection.
 
+    ``return_train_score=False`` skips scoring the training folds -- worth it in
+    tight loops (e.g. a KNN k-sweep), where the training-fold prediction is the
+    bulk of the cost and the number is not needed.
+
     Returns
     -------
     dict
         test_r2_folds / test_r2_mean / test_r2_std
         test_rmse_folds / test_rmse_mean
-        train_r2_mean   (overfit reference)
+        train_r2_mean   (overfit reference; NaN if return_train_score=False)
         n_splits, n_rows
     """
     X = df.drop(columns=[target_column])
@@ -170,7 +175,7 @@ def cross_validate_model(
         y,
         cv=splitter,
         scoring=["r2", "neg_mean_squared_error"],
-        return_train_score=True,
+        return_train_score=return_train_score,
     )
 
     test_r2 = scores["test_r2"]
@@ -182,7 +187,10 @@ def cross_validate_model(
         "test_r2_std": float(test_r2.std()),
         "test_rmse_folds": test_rmse,
         "test_rmse_mean": float(test_rmse.mean()),
-        "train_r2_mean": float(scores["train_r2"].mean()),
+        "train_r2_mean": (
+            float(scores["train_r2"].mean())
+            if return_train_score else float("nan")
+        ),
         "n_splits": n_splits,
         "n_rows": len(df),
     }
