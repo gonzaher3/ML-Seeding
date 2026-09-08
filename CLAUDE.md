@@ -55,10 +55,14 @@ Every experiment is a loop over trials, each trial:
   Runs many trials in parallel; one row per trial = feature vector + `match_ratio`
   target.
 
-- **Model** — `FeatureEngineering/model.py :: train_random_forest`
-  sklearn `RandomForestRegressor` (n_estimators=200). Reports R^2 / MSE /
-  feature importance. `predict_seed_score(model, G1_nx, G2_nx, seeds_G1)`
-  recomputes features for a candidate seed set and returns predicted match ratio.
+- **Model** — `FeatureEngineering/model.py`. Estimator-agnostic:
+  `train_model(df, estimator=None)` and `cross_validate_model(df, estimator=None)`
+  take any sklearn regressor / Pipeline (default `make_random_forest()`;
+  `make_knn()` also provided — scaled, since KNN is distance-based).
+  `train_model` reports R^2 / MSE / RMSE / MAE + a feature-importance Series
+  (native for trees, permutation importance otherwise). `predict_seed_score(model,
+  G1_nx, G2_nx, seeds_G1)` recomputes features for a candidate seed set and
+  returns predicted match ratio — works with whatever estimator was trained.
 
 - **ML-driven seeders** — `utils/SeedingMethods.py`
   - `rf_random_seeds` — sample N random seed sets, keep the one the RF scores best.
@@ -71,7 +75,8 @@ Every experiment is a loop over trials, each trial:
   `RFHillClimber` carries its own. **Nothing is loaded from or written to disk.**
 
 - **No persisted model artifacts.** The model is trained fresh each run in
-  `test_seeding.py`, kept in memory, and passed to `compare_seeding(model=...)`.
+  `test_seeding.py` (from the cached feature dataset), kept in memory, and passed
+  to `compare_seeding(model=...)`.
 
 ## Baselines & analysis
 
@@ -88,14 +93,14 @@ Every experiment is a loop over trials, each trial:
 
 | File | Role |
 |---|---|
-| `test_seeding.py` | Top-level driver. `__main__` = generate ER training data -> train RF -> `compare_seeding([random_seeds, rf_random_seeds], model=model)` -> plot. Also defines `compare_seeding`, `compare_algorithms`, `*_sequential` variants (all take `model=`), `seed_quality_experiment`. |
+| `test_seeding.py` | Top-level driver. `__main__` = load cached training data -> `cross_validate_model` -> `train_model` -> `compare_seeding([random_seeds, rf_random_seeds], model=model)` -> plot; `ESTIMATOR` at the top picks the model type. Also defines `compare_seeding`, `compare_algorithms`, `*_sequential` variants (all take `model=`), `seed_quality_experiment`. |
 | `Experiments.py` | `build_jobs` (cartesian product of graph gen x seeding x seed count x algorithm x trials; stamps each job with an `index` and a deterministic `seed`) + `run_parallel` (the one shared `Pool(N_PROCS)` driver; tasks return `(index, result)`; a `Pool` initializer broadcasts the model to every worker once) + `run_experiments` (groups scores by name). `set_shared_model` / `get_worker_model` hold one model per process. |
 | `config.py` | All constants: graph sizes, edge probs, correlations `rho`, `TRIALS_PER_SEED_NUMBER = 25`, `SEED_COUNTS = [3..15]`, `N_PROCS = min(8, os.cpu_count())`, `BASE_SEED = 1234`. |
 | `utils/Graphs.py` | Correlated graph-pair generators. |
 | `utils/SeedingMethods.py` | Heuristic + ML seed selectors. |
 | `ExpandWhenStuck.py` | `graph_match_percolation` matcher. |
 | `FeatureEngineering/data.py` | Feature extraction + dataset generation. |
-| `FeatureEngineering/model.py` | RF training + `predict_seed_score`. |
+| `FeatureEngineering/model.py` | Estimator-agnostic training / cross-validation (`train_model`, `cross_validate_model`, `make_random_forest`, `make_knn`) + `predict_seed_score`. |
 | `utils/SeedQuality.py` | Seed-quality metrics. |
 | `utils/Plotting.py` | `plot_results` (mean +/- 95% CI vs seed count), `format_for_plotting`, histograms. |
 

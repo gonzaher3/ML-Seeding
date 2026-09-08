@@ -10,7 +10,7 @@ from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
 from FeatureEngineering.dataset_cache import build_training_dataset, load_training_dataset
-from FeatureEngineering.model import train_random_forest
+from FeatureEngineering.model import train_model, cross_validate_model, make_random_forest, make_knn
 from utils.SeedQuality import *
 def graspologic_algorithm(G1, G2, partial_match):
 
@@ -210,12 +210,11 @@ if __name__ == "__main__":
     SEEDING_FUNCS = [random_seeds]
     ALGORITHMS = [graph_match_percolation]
     N_TRIALS_PER_ROW = 1000
-    """
+
     # 1. First run (and after any change to the parameters above or to the ER
-    #    constants in config.py): generate one feature dataset per generator and
-    #    cache it to data/feature_cache/. Reuses any cache file whose parameters
-    #    already match; pass overwrite=True to force regeneration.
-    """
+    #    constants in config.py): generate one feature dataset per generator,
+    #    cache it to data/feature_cache/, and return it. Reuses any cache file
+    #    whose parameters already match; overwrite=True forces regeneration.
     # df = build_training_dataset(
     #     graph_gen_funcs=GRAPH_GEN_FUNCS,
     #     seeding_funcs=SEEDING_FUNCS,
@@ -224,11 +223,9 @@ if __name__ == "__main__":
     #     n_trials=N_TRIALS_PER_ROW,
     #     overwrite=False,
     # )
-    """
-    # 1b. Every run after the cache exists: swap the call above for this one to
-    #     skip generation entirely and just load the cached rows. Raises if a
-    #     cache file for these parameters is missing.
-    """
+
+    # 1b. Every run after the cache exists: load the cached rows instead of
+    #     regenerating them. Raises if no cache file matches these parameters.
     df = load_training_dataset(
         graph_gen_funcs=GRAPH_GEN_FUNCS,
         seeding_funcs=SEEDING_FUNCS,
@@ -237,15 +234,34 @@ if __name__ == "__main__":
         n_trials=N_TRIALS_PER_ROW,
     )
 
-    # 2. Train the Random Forest match-ratio predictor on that data. The model
-    #    stays in memory and is broadcast to the worker pool below; nothing is
-    #    written to disk.
-    model, metrics, importance, _ = train_random_forest(df)
-    print(f"R^2 = {metrics['r2']:.4f}   MSE = {metrics['mse']:.4f}")
-    print(importance.head(10))
+    # Model under evaluation. Swap in make_knn(...) -- or any sklearn regressor
+    # / Pipeline -- to compare; the cached dataset is unchanged.
+    ESTIMATOR = make_random_forest()
+    # ESTIMATOR = make_knn(n_neighbors=15)
 
-    # 3. Compare plain random seeding against RF-guided random search on fresh
-    #    ER graphs, across SEED_COUNTS.
+    # 2. Cross-validate before spending time on the comparison sweep. One 80/20
+    #    holdout R^2 is too noisy on this data to trust; k-fold shows whether the
+    #    model explains real variance in match_ratio and how stable that is.
+    cv = cross_validate_model(df, ESTIMATOR, n_splits=5)
+    print(
+        f"5-fold CV R^2  = {cv['test_r2_mean']:.3f} +/- {cv['test_r2_std']:.3f}"
+        f"   folds={np.round(cv['test_r2_folds'], 3).tolist()}"
+    )
+    print(
+        f"5-fold CV RMSE = {cv['test_rmse_mean']:.3f}"
+        f"   (mean train R^2 {cv['train_r2_mean']:.3f},"
+        f" overfit gap {cv['train_r2_mean'] - cv['test_r2_mean']:.3f})"
+    )
+
+    # 3. Fit the model that will guide seeding (train_model keeps its own 80/20
+    #    split; the single holdout R^2 below is just one such split -- trust the
+    #    k-fold numbers above) and show what it leans on.
+    model, metrics, importance, _ = train_model(df, ESTIMATOR)
+    print(
+        f"\nHoldout R^2 = {metrics['r2']:.4f}   RMSE = {metrics['rmse']:.4f}"
+        f"   MAE = {metrics['mae']:.4f}"
+    )
+    print(importance.head(10))
     res = compare_seeding(
         gen_ER_graphs,
         [random_seeds, rf_random_seeds],
