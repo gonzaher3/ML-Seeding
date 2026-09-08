@@ -1,4 +1,5 @@
 
+import os
 import numpy as np
 # SBM Constants
 N_PER_BLOCK = 200
@@ -30,7 +31,14 @@ PPR_RHO = .8
 TRIALS_PER_SEED_NUMBER = 25
 SEED_COUNTS = [3,4,5,6,7,8,9,10,11,12,13,14,15]
 
-np.random.seed(1234)
+# Parallelism: worker processes used by Experiments.run_parallel.
+N_PROCS = min(8, os.cpu_count() or 1)
+
+# Base RNG seed. Each job derives its own deterministic seed from this
+# (see Experiments.build_jobs), so trials are reproducible regardless of how
+# the pool schedules them.
+BASE_SEED = 1234
+np.random.seed(BASE_SEED)
 
 # Random Forest Regressor
 RF_MODEL = None

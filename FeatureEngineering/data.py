@@ -1,21 +1,14 @@
 import numpy as np
 import networkx as nx
 import pandas as pd
-from multiprocessing import Pool
-from Experiments import build_jobs
-
+from Experiments import build_jobs, run_parallel
 
 
 def generate_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
     """
-    Generates a dataframe of seed set features and matching outcomes.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per graph matching trial.
+    Generates a dataframe of seed set features and matching outcomes,
+    one row per trial (rows ordered by job index for reproducibility).
     """
-
     jobs = build_jobs(
         graph_gen_funcs,
         seeding_funcs,
@@ -24,35 +17,13 @@ def generate_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorith
         n_trials,
     )
 
-    with Pool(processes=8) as pool:
+    rows = run_parallel(
+        jobs,
+        run_feature_trial_wrapper,
+        label="feature rows",
+    )
 
-        dataset = []
-
-        total_jobs = len(jobs)
-        next_print = 10
-
-        for i, row in enumerate(
-            pool.imap_unordered(
-                run_feature_trial_wrapper,
-                jobs
-            ),
-            start=1
-        ):
-
-            dataset.append(row)
-
-            percent_complete = (i / total_jobs) * 100
-
-            if percent_complete >= next_print:
-                print(
-                    f"Generated {percent_complete:.0f}% "
-                    f"({i}/{total_jobs} feature rows)"
-                )
-                next_print += 10
-
-    df = pd.DataFrame(dataset)
-
-    return df
+    return pd.DataFrame(rows)
 
 def run_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm):
     """
@@ -99,7 +70,9 @@ def run_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm):
     return features
 
 def run_feature_trial_wrapper(job):
-    return run_feature_trial(
+    """Seeds this trial deterministically, runs it, tags the result with its index."""
+    np.random.seed(job["seed"])
+    return job["index"], run_feature_trial(
         job["graph_gen_func"],
         job["seeding_func"],
         job["seed_count"],

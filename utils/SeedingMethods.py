@@ -4,9 +4,7 @@ from sklearn.metrics import pairwise_distances
 import networkx as nx
 from config import *
 from FeatureEngineering.model import predict_seed_score
-import joblib
-
-RF_MODEL = None
+from Experiments import get_worker_model
 
 def random_seeds(G1, G2, n_seeds, optimal_permutation):
     """
@@ -358,15 +356,22 @@ class RFHillClimber:
 
 def get_rf_model():
     """
-    Lazily loads the trained Random Forest model.
-    Each worker process loads it only once.
+    Returns the Random Forest model shared with this process.
+
+    In the worker pool it is set once per worker by the Pool initializer in
+    Experiments.run_parallel; in the main process set it with
+    Experiments.set_shared_model(). Nothing is read from disk.
     """
-    global RF_MODEL
+    model = get_worker_model()
 
-    if RF_MODEL is None:
-        RF_MODEL = joblib.load("rf_seed_model.pkl")
+    if model is None:
+        raise RuntimeError(
+            "No RF model available on this process. Pass model=... to "
+            "compare_seeding / run_experiments (or call "
+            "Experiments.set_shared_model) before using an RF seeding method."
+        )
 
-    return RF_MODEL
+    return model
 
 def rf_random_seeds(
     G1,

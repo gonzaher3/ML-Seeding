@@ -1,8 +1,7 @@
 import numpy as np
-import joblib
 from itertools import combinations
 import matplotlib.pyplot as plt
-from Experiments import run_experiments
+from Experiments import run_experiments, set_shared_model
 from graspologic.match import graph_match
 from ExpandWhenStuck import graph_match_percolation
 from config import *
@@ -29,36 +28,40 @@ def match_ratio(predicted_permutation, optimal_permutation):
     return np.mean(predicted_permutation == optimal_permutation)
 
 # Plots results of 2+ seeding methods on the same algorithm and graph generation function over 25 trials of varying seed numbers
-def compare_seeding(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list=SEED_COUNTS, n_trials=TRIALS_PER_SEED_NUMBER):
+def compare_seeding(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list=SEED_COUNTS, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
     results = run_experiments(
         graph_gen_funcs=[graph_gen_func],
         seeding_funcs=seeding_funcs_list,
         seed_nums=seed_nums_list,
         algorithms=[algorithm],
         n_trials=n_trials,
+        model=model,
     )
 
     results = format_for_plotting(results, "seeding_func")
     return results
 
 
-def compare_algorithms(graph_gen_func, seeding_func, algorithms, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER):
+def compare_algorithms(graph_gen_func, seeding_func, algorithms, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
     results = run_experiments(
         graph_gen_funcs=[graph_gen_func],
         seeding_funcs=[seeding_func],
         seed_nums=seed_nums_list,
         algorithms=algorithms,
         n_trials=n_trials,
+        model=model,
     )
-    
+
     results = format_for_plotting(results, "algorithm")
     return results
 
 
-def compare_seeding_sequential(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER):
+def compare_seeding_sequential(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
     """
     Runs graph matching trials, extracts confidence intervals
     """
+    set_shared_model(model)
+
     # Initialize a dictionary to hold all results
     results = {func.__name__: {s: [] for s in seed_nums_list} for func in seeding_funcs_list}
     
@@ -81,11 +84,13 @@ def compare_seeding_sequential(graph_gen_func, seeding_funcs_list, algorithm, se
                 results[seeding_func.__name__][s].append(score)
     return results
 
-def compare_algorithms_sequential(graph_gen_func, seeding_func, algorithms, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER):
+def compare_algorithms_sequential(graph_gen_func, seeding_func, algorithms, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
     """
     Compares graph matching algorithms
     using identical random initial seeds.
     """
+    set_shared_model(model)
+
     results = {
         alg.__name__: {s: [] for s in seed_nums_list}
         for alg in algorithms
@@ -194,60 +199,29 @@ def seed_quality_experiment(metric, n_trials=200, n_seeds=10, graph_generator=ge
 
 
 if __name__ == "__main__":
-    # algorithms = [
-    #     graspologic_algorithm,
-    #     graph_match_percolation
-    # ]
-    # start = time.process_time()
-    # accuracies, runtimes = compare_seeding_sequential(graph_gen_func=gen_PAPER_graphs,
-    #                 seeding_funcs_list=[random_seeds, betweenness_seeds, triangle_degree_ratio_seeds, highest_degree_seeds],
-    #                 algorithm=graspologic_algorithm,
-    #                 seed_nums_list=SEED_COUNTS,
-    #                 n_trials=TRIALS_PER_SEED_NUMBER)
-    
-    # t = time.process_time() - start
-    # print(f"{t:.2f} seconds")
-    
-    # plot_results(accuracies, SEED_COUNTS, y_label="Match Ratio")
-    # plot_results(runtimes, SEED_COUNTS, y_label="CPU time")
-    
-    # print(res)
+    # 1. Build the training set: features of random seed sets -> resulting match
+    #    ratio. Erdos-Renyi graphs only, config.py parameters, 500 trials per seed count.
+    df = generate_feature_dataset(
+        graph_gen_funcs=[gen_ER_graphs],
+        seeding_funcs=[random_seeds],
+        seed_nums=SEED_COUNTS,
+        algorithms=[graph_match_percolation],
+        n_trials=35,
+    )
 
+    # 2. Train the Random Forest match-ratio predictor on that data. The model
+    #    stays in memory and is broadcast to the worker pool below; nothing is
+    #    written to disk.
+    model, metrics, importance, _ = train_random_forest(df)
+    print(f"R^2 = {metrics['r2']:.4f}   MSE = {metrics['mse']:.4f}")
+    print(importance.head(10))
 
-    # res = compare_seeding(gen_PAPER_graphs, [random_seeds,jaccard_cluster_seeds,neighbor_degree_seeds,highest_degree_seeds,betweenness_seeds],graph_match_percolation,
-    #                 SEED_COUNTS)
-    # plot_results(res,SEED_COUNTS)
-
-
-    # df = generate_feature_dataset(
-    #     graph_gen_funcs=[gen_ER_graphs],
-    #     seeding_funcs=[random_seeds],
-    #     seed_nums=SEED_COUNTS,
-    #     algorithms=[graph_match_percolation],
-    #     n_trials=500)
-    # model, metrics, importance, predictions = train_random_forest(df)
-    # joblib.dump(model, "rf_seed_model.pkl")
-    # print(f"R² = {metrics['r2']:.4f}")
-    # print(f"MSE = {metrics['mse']:.4f}")
-    # print(importance.head(20))
-    # print('got it')
-    # rf_random_seeds = RFRandomSearch(model)
-    # RF_MODEL = model
-    # models = []
-    # for seed in SEED_COUNTS:
-    #     df = generate_feature_dataset(
-    #     graph_gen_funcs=[gen_ER_graphs],
-    #     seeding_funcs=[random_seeds],
-    #     seed_nums=[seed],
-    #     algorithms=[graph_match_percolation],
-    #     n_trials=100)
-    #     model, metrics, importance, predictions = train_random_forest(df)
-    #     rf_random_seeds = RFRandomSearch(models)
-    #     models.append(model)
-    #     print(f"R² = {metrics['r2']:.4f}")
-    #     print(f"MSE = {metrics['mse']:.4f}")
-    # joblib.dump(models, "rf_seed_models.pkl")
-    # models = joblib.load("rf_seed_models.pkl")
-    # rf_random_seeds = RFRandomSearch(models)
-    res = compare_seeding(gen_ER_graphs,[random_seeds,rf_random_seeds, rf_greedy_seeds],graph_match_percolation)
+    # 3. Compare plain random seeding against RF-guided random search on fresh
+    #    ER graphs, across SEED_COUNTS.
+    res = compare_seeding(
+        gen_ER_graphs,
+        [random_seeds, rf_random_seeds],
+        graph_match_percolation,
+        model=model,
+    )
     plot_results(res)
