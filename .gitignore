@@ -9,6 +9,10 @@ __pycache__/
 *.pyo
 *.pyd
 
+# Cached feature-engineering training datasets (regenerable from config.py +
+# FeatureEngineering; the .meta.json sidecars record how each was built)
+data/feature_cache/
+
 # Distribution / packaging
 build/
 develop-eggs/

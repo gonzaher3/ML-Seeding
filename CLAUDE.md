@@ -44,9 +44,12 @@ Every experiment is a loop over trials, each trial:
 ## The ML approach (the point of the project)
 
 - **Feature extraction** — `FeatureEngineering/data.py :: compute_seed_features`
-  Describes a seed set with degree stats, neighbor / two-hop stats, clustering,
-  pairwise seed distances, graph exposure, whole-graph structural stats, and
-  `G1`-vs-`G2` differences of each. `num_seeds` is added as a feature.
+  Describes a candidate seed set with, computed **inside `G1` only**, degree
+  stats, neighbor / two-hop stats, clustering, pairwise seed distances, and
+  graph exposure; plus whole-graph structural stats of `G1` and `G2` and their
+  `G1`-vs-`G2` differences. `num_seeds` is added as a feature. Nothing depends
+  on where the seeds land in `G2` — at selection time only the `G1` seed
+  vertices are known (the `G2` matches are revealed afterward).
 
 - **Dataset generation** — `FeatureEngineering/data.py :: generate_feature_dataset`
   Runs many trials in parallel; one row per trial = feature vector + `match_ratio`
@@ -54,7 +57,7 @@ Every experiment is a loop over trials, each trial:
 
 - **Model** — `FeatureEngineering/model.py :: train_random_forest`
   sklearn `RandomForestRegressor` (n_estimators=200). Reports R^2 / MSE /
-  feature importance. `predict_seed_score(model, G1_nx, G2_nx, seeds_G1, seeds_G2)`
+  feature importance. `predict_seed_score(model, G1_nx, G2_nx, seeds_G1)`
   recomputes features for a candidate seed set and returns predicted match ratio.
 
 - **ML-driven seeders** — `utils/SeedingMethods.py`

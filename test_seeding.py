@@ -9,6 +9,7 @@ from utils.Plotting import *
 from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
+from FeatureEngineering.dataset_cache import build_training_dataset, load_training_dataset
 from FeatureEngineering.model import train_random_forest
 from utils.SeedQuality import *
 def graspologic_algorithm(G1, G2, partial_match):
@@ -199,14 +200,41 @@ def seed_quality_experiment(metric, n_trials=200, n_seeds=10, graph_generator=ge
 
 
 if __name__ == "__main__":
-    # 1. Build the training set: features of random seed sets -> resulting match
-    #    ratio. Erdos-Renyi graphs only, config.py parameters, 500 trials per seed count.
-    df = generate_feature_dataset(
-        graph_gen_funcs=[gen_ER_graphs],
-        seeding_funcs=[random_seeds],
+    
+    # ------------------------------------------------------------------
+    # Training-data parameters. To extend the model across graph types later,
+    # add generators to GRAPH_GEN_FUNCS -- each is cached in its own file, so
+    # the ones already generated are not recomputed.
+    # ------------------------------------------------------------------
+    GRAPH_GEN_FUNCS = [gen_ER_graphs]
+    SEEDING_FUNCS = [random_seeds]
+    ALGORITHMS = [graph_match_percolation]
+    N_TRIALS_PER_ROW = 1000
+    """
+    # 1. First run (and after any change to the parameters above or to the ER
+    #    constants in config.py): generate one feature dataset per generator and
+    #    cache it to data/feature_cache/. Reuses any cache file whose parameters
+    #    already match; pass overwrite=True to force regeneration.
+    """
+    # df = build_training_dataset(
+    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
+    #     seeding_funcs=SEEDING_FUNCS,
+    #     seed_nums=SEED_COUNTS,
+    #     algorithms=ALGORITHMS,
+    #     n_trials=N_TRIALS_PER_ROW,
+    #     overwrite=False,
+    # )
+    """
+    # 1b. Every run after the cache exists: swap the call above for this one to
+    #     skip generation entirely and just load the cached rows. Raises if a
+    #     cache file for these parameters is missing.
+    """
+    df = load_training_dataset(
+        graph_gen_funcs=GRAPH_GEN_FUNCS,
+        seeding_funcs=SEEDING_FUNCS,
         seed_nums=SEED_COUNTS,
-        algorithms=[graph_match_percolation],
-        n_trials=35,
+        algorithms=ALGORITHMS,
+        n_trials=N_TRIALS_PER_ROW,
     )
 
     # 2. Train the Random Forest match-ratio predictor on that data. The model

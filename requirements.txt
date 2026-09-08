@@ -1,4 +1,11 @@
-graspologic
-numpy
-matplotlib
-scipy
+# Requires Python 3.9-3.12.
+# graspologic 3.4.x does not support Python 3.13 and pins numpy < 2, which
+# constrains every other package below.
+
+graspologic>=3.4.1,<3.5
+numpy>=1.26.4,<2.0
+scipy>=1.12,<2.0
+scikit-learn>=1.4.2,<2.0
+pandas>=2.0,<3.0
+networkx>=3.2,<4.0
+matplotlib>=3.8.4,<4.0

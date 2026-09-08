@@ -4,6 +4,15 @@ import pandas as pd
 from Experiments import build_jobs, run_parallel
 
 
+# Bump whenever compute_seed_features changes which columns it emits or how they
+# are computed. It is part of the training-data cache fingerprint
+# (FeatureEngineering/dataset_cache.py), so bumping it forces regeneration
+# rather than silently mixing rows built by different feature functions.
+#   1 : original (seed-set features computed inside both G1 and G2)
+#   2 : seed-set features computed from G1 only (no G2-seed leakage)
+FEATURE_SCHEMA_VERSION = "2"
+
+
 def generate_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
     """
     Generates a dataframe of seed set features and matching outcomes,
@@ -61,8 +70,7 @@ def run_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm):
     features = compute_seed_features(
         G1_nx,
         G2_nx,
-        seeds_G1,
-        seeds_G2
+        seeds_G1
     )
     features["num_seeds"] = n_seeds
     features["match_ratio"] = score
@@ -79,29 +87,40 @@ def run_feature_trial_wrapper(job):
         job["algorithm"],
     )
 
-def compute_seed_features(G1, G2, seeds_G1, seeds_G2):
+def compute_seed_features(G1, G2, seeds_G1):
     """
-    Computes features describing a pair of seed sets across two graphs.
+    Computes features describing a candidate seed set.
+
+    In the real seed-selection problem we observe both whole graphs (G1, G2) and
+    choose which G1 vertices to use as seeds; the corresponding G2 vertices are
+    only revealed after that choice is made. So features are restricted to what
+    is knowable at selection time:
+
+      - whole-graph structural features of G1 and G2, plus their differences
+        (both graphs are fully observable);
+      - seed-set features computed inside G1 only.
+
+    Nothing here depends on the location of the seeds within G2.
     """
 
     features = {}
 
-    features_G1 = {}
-    features_G1.update(compute_graph_features(G1))
-    features_G1.update(compute_single_graph_seed_features(G1, seeds_G1))
+    # Whole-graph structural features: G1, G2, and their differences.
+    graph_features_G1 = compute_graph_features(G1)
+    graph_features_G2 = compute_graph_features(G2)
 
-    features_G2 = {}
-    features_G2.update(compute_graph_features(G2))
-    features_G2.update(compute_single_graph_seed_features(G2, seeds_G2))
+    for key in graph_features_G1:
 
-    for key in features_G1:
-
-        value_G1 = features_G1[key]
-        value_G2 = features_G2[key]
+        value_G1 = graph_features_G1[key]
+        value_G2 = graph_features_G2[key]
 
         features[f"G1_{key}"] = value_G1
         features[f"G2_{key}"] = value_G2
         features[f"{key}_difference"] = abs(value_G1 - value_G2)
+
+    # Seed-set features: only the chosen G1 vertices are known at selection time.
+    for key, value in compute_single_graph_seed_features(G1, seeds_G1).items():
+        features[f"G1_{key}"] = value
 
     return features
 

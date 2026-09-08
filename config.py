@@ -12,8 +12,8 @@ BLOCK_PROBS = np.array([
         ])
 
 #Erdos Renyi Constants
-N_ER_NODES = 600
-EDGE_PROBABILITY = .2
+N_ER_NODES = 400
+EDGE_PROBABILITY = .06
 ER_RHO = .6
 
 #Power Law Constants
@@ -29,7 +29,7 @@ PPR_RHO = .8
 
 #Experiment Constants
 TRIALS_PER_SEED_NUMBER = 25
-SEED_COUNTS = [3,4,5,6,7,8,9,10,11,12,13,14,15]
+SEED_COUNTS = [3,6,9,12,16,20,25,30]
 
 # Parallelism: worker processes used by Experiments.run_parallel.
 N_PROCS = min(8, os.cpu_count() or 1)

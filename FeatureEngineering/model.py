@@ -65,16 +65,18 @@ def train_random_forest(
         predictions,
     )
 
-def predict_seed_score(model, G1_nx, G2_nx, seeds_G1, seeds_G2):
+def predict_seed_score(model, G1_nx, G2_nx, seeds_G1):
     """
-    Predicts the graph matching accuracy of a seed set using the
+    Predicts the graph matching accuracy of a candidate seed set using the
     trained Random Forest model. ONLY CALL IF RF_MODEL IS INITIALIZED
+
+    Only the G1 seed vertices are needed: features never depend on where the
+    seeds land in G2 (see compute_seed_features).
     """
     features = compute_seed_features(
         G1_nx,
         G2_nx,
-        seeds_G1,
-        seeds_G2
+        seeds_G1
     )
 
     features["num_seeds"] = len(seeds_G1)

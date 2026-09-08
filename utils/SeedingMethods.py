@@ -315,8 +315,7 @@ class RFHillClimber:
             self.model,
             G1_nx,
             G2_nx,
-            seeds_G1,
-            seeds_G2
+            seeds_G1
         )
 
         n_nodes = G1.shape[0]
@@ -343,7 +342,6 @@ class RFHillClimber:
                 G1_nx,
                 G2_nx,
                 candidate,
-                optimal_permutation[candidate],
             )
 
             if candidate_score > current_score:
@@ -378,7 +376,7 @@ def rf_random_seeds(
     G2,
     n_seeds,
     optimal_permutation,
-    attempts=10,
+    attempts=5,
 ):
     """
     Generates several random seed sets and uses the trained
@@ -414,7 +412,6 @@ def rf_random_seeds(
             G1_nx,
             G2_nx,
             seeds_G1,
-            seeds_G2,
         )
 
         # Keep the best predicted seed set
@@ -506,7 +503,6 @@ def rf_greedy_seeds(
                 G1_nx,
                 G2_nx,
                 test_seeds_G1,
-                test_seeds_G2,
             )
 
             if score > best_score:
