@@ -10,7 +10,9 @@ from Experiments import build_jobs, run_parallel
 # rather than silently mixing rows built by different feature functions.
 #   1 : original (seed-set features computed inside both G1 and G2)
 #   2 : seed-set features computed from G1 only (no G2-seed leakage)
-FEATURE_SCHEMA_VERSION = "2"
+#   3 : num_seeds dropped (was leaking seed-count signal into match_ratio
+#       prediction independent of seed quality)
+FEATURE_SCHEMA_VERSION = "3"
 
 
 def generate_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
@@ -72,7 +74,6 @@ def run_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm):
         G2_nx,
         seeds_G1
     )
-    features["num_seeds"] = n_seeds
     features["match_ratio"] = score
 
     return features

@@ -184,8 +184,6 @@ def predict_seed_score(model, G1_nx, G2_nx, seeds_G1):
         seeds_G1
     )
 
-    features["num_seeds"] = len(seeds_G1)
-
     X = pd.DataFrame([features])
 
     return model.predict(X)[0]

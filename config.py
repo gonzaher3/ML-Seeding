@@ -33,7 +33,7 @@ SEED_COUNTS = [3,6,9,12,16,20,25,30]
 
 # Plotting: True saves each graph as a PNG under outputs/<timestamp>/
 # (utils/Plotting.py); False displays it in a window (plt.show()) instead.
-SAVE_PLOTS = True
+SAVE_PLOTS = False
 
 # Parallelism: worker processes used by Experiments.run_parallel.
 N_PROCS = min(8, os.cpu_count() or 1)

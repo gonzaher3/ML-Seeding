@@ -241,30 +241,38 @@ if __name__ == "__main__":
     GRAPH_GEN_FUNCS = [gen_ER_graphs]
     SEEDING_FUNCS = [random_seeds]
     ALGORITHMS = [graph_match_percolation]
-    N_TRIALS_PER_ROW = 1000
+    N_TRIALS_PER_ROW = 8000
+
+    # Trained/evaluated at a single seed count instead of sweeping SEED_COUNTS,
+    # so num_seeds can be dropped as a feature (see analyze_seed_count_distributions
+    # below / FEATURE_SCHEMA_VERSION=3 in FeatureEngineering/data.py). 9 is the
+    # percolation matcher's critical transition point for this generator/seeding
+    # combo -- match_ratio is most bimodal (least determined by count, most by
+    # which seeds were picked) there; see outputs/2026-09-15_09-08-54/.
+    TRAINING_SEED_NUMS = [9]
 
     # 1. First run (and after any change to the parameters above or to the ER
     #    constants in config.py): generate one feature dataset per generator,
     #    cache it to data/feature_cache/, and return it. Reuses any cache file
     #    whose parameters already match; overwrite=True forces regeneration.
-    # df = build_training_dataset(
-    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
-    #     seeding_funcs=SEEDING_FUNCS,
-    #     seed_nums=SEED_COUNTS,
-    #     algorithms=ALGORITHMS,
-    #     n_trials=N_TRIALS_PER_ROW,
-    #     overwrite=False,
-    # )
+    df = build_training_dataset(
+        graph_gen_funcs=GRAPH_GEN_FUNCS,
+        seeding_funcs=SEEDING_FUNCS,
+        seed_nums=TRAINING_SEED_NUMS,
+        algorithms=ALGORITHMS,
+        n_trials=N_TRIALS_PER_ROW,
+        overwrite=False,
+    )
 
     # 1b. Every run after the cache exists: load the cached rows instead of
     #     regenerating them. Raises if no cache file matches these parameters.
-    df = load_training_dataset(
-        graph_gen_funcs=GRAPH_GEN_FUNCS,
-        seeding_funcs=SEEDING_FUNCS,
-        seed_nums=SEED_COUNTS,
-        algorithms=ALGORITHMS,
-        n_trials=N_TRIALS_PER_ROW,
-    )
+    # df = load_training_dataset(
+    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
+    #     seeding_funcs=SEEDING_FUNCS,
+    #     seed_nums=TRAINING_SEED_NUMS,
+    #     algorithms=ALGORITHMS,
+    #     n_trials=N_TRIALS_PER_ROW,
+    # )
 
     # Optional analysis: which k is best for a KNN match-ratio predictor?
     # Sweeps neighbour counts, plots CV R^2 / RMSE vs k, then stops.
@@ -277,7 +285,7 @@ if __name__ == "__main__":
     # seed count? Prints n/mean/variance/std per seed count and plots one
     # histogram per seed count -- use this to pick a single seed count before
     # dropping SEED_COUNTS down to one value (and num_seeds as a feature).
-    RUN_SEED_COUNT_ANALYSIS = True
+    RUN_SEED_COUNT_ANALYSIS = False
     if RUN_SEED_COUNT_ANALYSIS:
         analyze_seed_count_distributions(df)
         raise SystemExit
