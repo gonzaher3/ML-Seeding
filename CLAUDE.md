@@ -123,6 +123,18 @@ trained in-memory at the start of `__main__` and broadcast to the workers; no
 files are read or written. Heavy run: 6500 training trials + comparison trials,
 all through the percolation matcher on 600-node graphs.
 
+**Use the `ML-Seeding` conda environment, not the bare `python` on PATH.** This
+machine has multiple Pythons; the bare `python`/`python.exe` on PATH resolves to
+a standalone Python 3.13 with pandas 3.0.x, which violates this repo's pin
+(`pandas>=2.0,<3.0`, `requirements.txt`) and writes cache pickles the project's
+actual environment (conda env `ML-Seeding`, pandas 2.3.3, at
+`C:\Users\chito\anaconda3\envs\ML-Seeding`) cannot read back
+(`NotImplementedError` unpickling the DataFrame's column index -- pandas 3.0
+changed the default string dtype). Always invoke scripts that touch
+`data/feature_cache/` with that env's interpreter explicitly, e.g.
+`"/c/Users/chito/anaconda3/envs/ML-Seeding/python.exe" test_seeding.py` from
+Bash, or activate the env first.
+
 ## Conventions & gotchas
 
 - Seeding funcs and algorithms are passed as **function objects**; results are

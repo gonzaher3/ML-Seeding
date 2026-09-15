@@ -255,24 +255,24 @@ if __name__ == "__main__":
     #    constants in config.py): generate one feature dataset per generator,
     #    cache it to data/feature_cache/, and return it. Reuses any cache file
     #    whose parameters already match; overwrite=True forces regeneration.
-    df = build_training_dataset(
-        graph_gen_funcs=GRAPH_GEN_FUNCS,
-        seeding_funcs=SEEDING_FUNCS,
-        seed_nums=TRAINING_SEED_NUMS,
-        algorithms=ALGORITHMS,
-        n_trials=N_TRIALS_PER_ROW,
-        overwrite=False,
-    )
-
-    # 1b. Every run after the cache exists: load the cached rows instead of
-    #     regenerating them. Raises if no cache file matches these parameters.
-    # df = load_training_dataset(
+    # df = build_training_dataset(
     #     graph_gen_funcs=GRAPH_GEN_FUNCS,
     #     seeding_funcs=SEEDING_FUNCS,
     #     seed_nums=TRAINING_SEED_NUMS,
     #     algorithms=ALGORITHMS,
     #     n_trials=N_TRIALS_PER_ROW,
+    #     overwrite=False,
     # )
+
+    # 1b. Every run after the cache exists: load the cached rows instead of
+    #     regenerating them. Raises if no cache file matches these parameters.
+    df = load_training_dataset(
+        graph_gen_funcs=GRAPH_GEN_FUNCS,
+        seeding_funcs=SEEDING_FUNCS,
+        seed_nums=TRAINING_SEED_NUMS,
+        algorithms=ALGORITHMS,
+        n_trials=N_TRIALS_PER_ROW,
+    )
 
     # Optional analysis: which k is best for a KNN match-ratio predictor?
     # Sweeps neighbour counts, plots CV R^2 / RMSE vs k, then stops.
@@ -292,9 +292,9 @@ if __name__ == "__main__":
 
     # Model under evaluation. Swap in another make_* builder -- or any sklearn
     # regressor / Pipeline -- to compare; the cached dataset is unchanged.
-    ESTIMATOR = make_ridge()
+    # ESTIMATOR = make_ridge()
     # ESTIMATOR = make_hist_gradient_boosting()
-    # ESTIMATOR = make_random_forest()
+    ESTIMATOR = make_random_forest()
     # ESTIMATOR = make_knn(n_neighbors=15)
 
     # 2. Cross-validate before spending time on the comparison sweep. One 80/20
@@ -320,10 +320,10 @@ if __name__ == "__main__":
         f"   MAE = {metrics['mae']:.4f}"
     )
     print(importance.head(10))
-    res = compare_seeding(
-        gen_ER_graphs,
-        [random_seeds, rf_random_seeds],
-        graph_match_percolation,
-        model=model,
-    )
-    plot_results(res)
+    # res = compare_seeding(
+    #     gen_ER_graphs,
+    #     [random_seeds, rf_random_seeds],
+    #     graph_match_percolation,
+    #     model=model,
+    # )
+    # plot_results(res)
