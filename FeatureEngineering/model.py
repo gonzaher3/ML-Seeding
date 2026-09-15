@@ -3,18 +3,16 @@ Training / evaluation for the match-ratio predictor.
 
 Everything here is estimator-agnostic: pass any scikit-learn regressor (or
 Pipeline) as ``estimator`` and it is trained / cross-validated on the cached
-feature dataset. ``make_random_forest()`` (the default) and ``make_knn()`` are
-convenience builders -- KNN is wrapped in a StandardScaler because it is
-distance-based and the seed features are on very different scales.
+feature dataset. Concrete estimators live in their own modules under
+``FeatureEngineering/models/`` (e.g. ``models.RandomForest.make_random_forest``,
+``models.KNN.make_knn``); when ``estimator`` is left as ``None`` a default
+RandomForest is used.
 """
 
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
 from sklearn.model_selection import train_test_split, KFold, cross_validate
 from sklearn.inspection import permutation_importance
@@ -27,39 +25,14 @@ DEFAULT_TARGET = "match_ratio"
 
 
 # --------------------------------------------------------------------------- #
-# Estimator builders
-# --------------------------------------------------------------------------- #
-def make_random_forest(n_estimators=200, random_state=DEFAULT_RANDOM_STATE, **kwargs):
-    """RandomForestRegressor. Scale-invariant, so no preprocessing needed."""
-    return RandomForestRegressor(
-        n_estimators=n_estimators,
-        random_state=random_state,
-        n_jobs=-1,
-        **kwargs,
-    )
-
-
-def make_knn(n_neighbors=10, weights="distance", **kwargs):
-    """
-    KNeighborsRegressor behind a StandardScaler. KNN is distance-based and the
-    seed features span very different scales (raw counts vs ratios vs degrees),
-    so unscaled KNN would be dominated by a few large-magnitude columns. The
-    scaler is fit inside each CV fold, so there is no train/test leakage.
-    """
-    return Pipeline([
-        ("scale", StandardScaler()),
-        ("knn", KNeighborsRegressor(
-            n_neighbors=n_neighbors, weights=weights, **kwargs
-        )),
-    ])
-
-
-# --------------------------------------------------------------------------- #
 # Training / evaluation
 # --------------------------------------------------------------------------- #
 def _resolve_estimator(estimator, random_state):
     """Fall back to the default RandomForest when no estimator is given."""
     if estimator is None:
+        # Imported lazily so model.py carries no import-time dependency on the
+        # models/ package (models/*.py import from here).
+        from FeatureEngineering.models.RandomForest import make_random_forest
         return make_random_forest(random_state=random_state)
     return estimator
 

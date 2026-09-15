@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 from itertools import combinations
 import matplotlib.pyplot as plt
 from Experiments import run_experiments, set_shared_model
@@ -11,7 +10,11 @@ from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
 from FeatureEngineering.dataset_cache import build_training_dataset, load_training_dataset
-from FeatureEngineering.model import train_model, cross_validate_model, make_random_forest, make_knn
+from FeatureEngineering.model import train_model, cross_validate_model
+from FeatureEngineering.models.RandomForest import make_random_forest
+from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
+from FeatureEngineering.models.Ridge import make_ridge
+from FeatureEngineering.models.KNN import make_knn, knn_k_sweep
 from utils.SeedQuality import *
 def graspologic_algorithm(G1, G2, partial_match):
 
@@ -198,128 +201,34 @@ def seed_quality_experiment(metric, n_trials=200, n_seeds=10, graph_generator=ge
     return coverage_values, accuracy_values
 
 
-def knn_k_sweep(
-    df,
-    k_values=range(1, 51),
-    weights=("uniform", "distance"),
-    n_splits=5,
-    show=True,
-):
+def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="num_seeds", score_col="match_ratio", bins=10):
     """
-    Cross-validate a KNN match-ratio regressor across neighbour counts and plot
-    predictive accuracy vs. k.
+    Reports how match_ratio is distributed within each seed count of a cached
+    training dataset -- useful for picking a single seed count to train on
+    instead of sweeping SEED_COUNTS (which means num_seeds can no longer be
+    used as a feature).
 
-    Every k is scored on the same folds (cross_validate_model fixes the KFold
-    random_state), so differences along the curve reflect k, not fold luck. KNN
-    is standardised inside make_knn's pipeline and refit per fold -> no leakage.
-    Distance-weighted KNN has train R^2 ~ 1 by construction, so only the
-    cross-validated (test) score is meaningful; that is what is plotted.
-
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        Cached feature dataset (feature columns + 'match_ratio').
-    k_values : iterable of int
-        Neighbour counts to evaluate.
-    weights : iterable of {"uniform", "distance"}
-        One curve per weighting scheme.
-    n_splits : int
-        Folds per k. Raise to 10 (or switch to RepeatedKFold) if the curve looks
-        jagged.
-    show : bool
-        Draw the matplotlib figure.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per (weights, k): r2_mean, r2_std, rmse_mean.
+    Prints n / mean / variance / std per seed count, then plots one
+    match-ratio histogram per seed count (utils.Plotting.plot_match_ratio_by_seed_count).
     """
-    k_values = list(k_values)
-    weights = list(weights)
+    print(f"\n{'seeds':>6}  {'n':>6}  {'mean':>8}  {'var':>10}  {'std':>8}")
 
-    rows = []
-    for w in weights:
-        print(f"KNN k-sweep (weights={w!r}), {len(k_values)} values of k...", flush=True)
-        for k in k_values:
-            cv = cross_validate_model(
-                df,
-                make_knn(n_neighbors=k, weights=w),
-                n_splits=n_splits,
-                return_train_score=False,
-            )
-            rows.append({
-                "weights": w,
-                "k": k,
-                "r2_mean": cv["test_r2_mean"],
-                "r2_std": cv["test_r2_std"],
-                "rmse_mean": cv["test_rmse_mean"],
-            })
+    for s in seed_nums_list:
 
-    res = pd.DataFrame(rows)
+        scores = df.loc[df[seed_col] == s, score_col]
 
-    for w in weights:
-        sub = res[res["weights"] == w]
-        best = sub.loc[sub["r2_mean"].idxmax()]
-        within_1se = sub[
-            (sub["r2_mean"] >= best["r2_mean"] - best["r2_std"])
-            & (sub["k"] >= best["k"])
-        ]
+        if scores.empty:
+            print(f"{s:>6}  no cached rows")
+            continue
+
         print(
-            f"  weights={w:<8} best k = {int(best['k'])} "
-            f"(CV R^2 {best['r2_mean']:.3f} +/- {best['r2_std']:.3f}, "
-            f"RMSE {best['rmse_mean']:.3f});  "
-            f"largest k within 1 SE = {int(within_1se['k'].max())}"
+            f"{s:>6}  {len(scores):>6}  {scores.mean():>8.4f}  "
+            f"{scores.var():>10.6f}  {scores.std():>8.4f}"
         )
 
-    if show:
-        _plot_knn_k_sweep(res, weights, n_splits)
-
-    return res
-
-
-def _plot_knn_k_sweep(res, weights, n_splits):
-    fig, (ax_r2, ax_rmse) = plt.subplots(2, 1, figsize=(9, 8), sharex=True)
-
-    for w in weights:
-        sub = res[res["weights"] == w].sort_values("k")
-
-        line, = ax_r2.plot(
-            sub["k"], sub["r2_mean"], marker="o", ms=3, label=f"weights={w}"
-        )
-        colour = line.get_color()
-        ax_r2.fill_between(
-            sub["k"],
-            sub["r2_mean"] - sub["r2_std"],
-            sub["r2_mean"] + sub["r2_std"],
-            color=colour, alpha=0.15,
-        )
-
-        best = sub.loc[sub["r2_mean"].idxmax()]
-        ax_r2.axvline(best["k"], color=colour, ls="--", lw=1, alpha=0.7)
-        ax_r2.annotate(
-            f"k={int(best['k'])}",
-            xy=(best["k"], best["r2_mean"]),
-            xytext=(4, 6), textcoords="offset points",
-            color=colour, fontsize=9,
-        )
-
-        ax_rmse.plot(
-            sub["k"], sub["rmse_mean"], marker="o", ms=3, color=colour,
-            label=f"weights={w}",
-        )
-
-    ax_r2.set_ylabel(f"Mean {n_splits}-fold CV $R^2$")
-    ax_r2.set_title("KNN neighbour count vs. match-ratio predictive accuracy")
-    ax_r2.grid(True, alpha=0.3)
-    ax_r2.legend()
-
-    ax_rmse.set_xlabel("k (number of neighbours)")
-    ax_rmse.set_ylabel(f"Mean {n_splits}-fold CV RMSE")
-    ax_rmse.grid(True, alpha=0.3)
-    ax_rmse.legend()
-
-    fig.tight_layout()
-    plt.show()
+    plot_match_ratio_by_seed_count(
+        df, seed_nums_list, seed_col=seed_col, score_col=score_col, bins=bins
+    )
 
 
 if __name__ == "__main__":
@@ -359,14 +268,25 @@ if __name__ == "__main__":
 
     # Optional analysis: which k is best for a KNN match-ratio predictor?
     # Sweeps neighbour counts, plots CV R^2 / RMSE vs k, then stops.
-    RUN_KNN_K_SWEEP = True
+    RUN_KNN_K_SWEEP = False
     if RUN_KNN_K_SWEEP:
         knn_k_sweep(df, k_values=range(1, 51))
         raise SystemExit
 
-    # Model under evaluation. Swap in make_knn(...) -- or any sklearn regressor
-    # / Pipeline -- to compare; the cached dataset is unchanged.
-    ESTIMATOR = make_random_forest()
+    # Optional analysis: how is match_ratio distributed within each cached
+    # seed count? Prints n/mean/variance/std per seed count and plots one
+    # histogram per seed count -- use this to pick a single seed count before
+    # dropping SEED_COUNTS down to one value (and num_seeds as a feature).
+    RUN_SEED_COUNT_ANALYSIS = True
+    if RUN_SEED_COUNT_ANALYSIS:
+        analyze_seed_count_distributions(df)
+        raise SystemExit
+
+    # Model under evaluation. Swap in another make_* builder -- or any sklearn
+    # regressor / Pipeline -- to compare; the cached dataset is unchanged.
+    ESTIMATOR = make_ridge()
+    # ESTIMATOR = make_hist_gradient_boosting()
+    # ESTIMATOR = make_random_forest()
     # ESTIMATOR = make_knn(n_neighbors=15)
 
     # 2. Cross-validate before spending time on the comparison sweep. One 80/20

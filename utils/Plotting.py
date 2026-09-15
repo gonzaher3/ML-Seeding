@@ -1,7 +1,59 @@
+from pathlib import Path
+from datetime import datetime
+
 import numpy as np
 from config import *
 import matplotlib.pyplot as plt
 import scipy.stats as st
+
+
+# All graphs from one run of the program are saved together, under a folder
+# stamped with when that run started. Only used when config.SAVE_PLOTS is True.
+OUTPUT_ROOT = Path(__file__).resolve().parent.parent / "outputs"
+_run_dir = None
+
+
+def _get_run_dir():
+    """
+    This run's timestamped output folder, created lazily on the first saved
+    plot and reused for every plot saved for the rest of the process.
+    """
+    global _run_dir
+
+    if _run_dir is None:
+        timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        _run_dir = OUTPUT_ROOT / timestamp
+        _run_dir.mkdir(parents=True, exist_ok=True)
+        print(f"[plot] saving graphs to {_run_dir}")
+
+    return _run_dir
+
+
+def _sanitize(text):
+    """Turns an arbitrary label (func name, metric name, ...) into a filename-safe fragment."""
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in str(text))
+
+
+def _save_and_close(base_name):
+    """
+    Displays the current figure (plt.show()) if config.SAVE_PLOTS is False;
+    otherwise saves it as a PNG in this run's output folder and closes it.
+    """
+    if not SAVE_PLOTS:
+        plt.show()
+        return
+
+    run_dir = _get_run_dir()
+    path = run_dir / f"{base_name}.png"
+
+    counter = 2
+    while path.exists():
+        path = run_dir / f"{base_name}_{counter}.png"
+        counter += 1
+
+    plt.savefig(path)
+    plt.close()
+    print(f"[plot] saved {path}")
 
 
 def plot_results(results, seed_nums_list=SEED_COUNTS):
@@ -65,7 +117,9 @@ def plot_results(results, seed_nums_list=SEED_COUNTS):
     plt.legend()
     plt.grid(True)
     plt.tight_layout()
-    plt.show()
+
+    labels = "_".join(_sanitize(alg) for alg in results)
+    _save_and_close(f"match_ratio_vs_seed_count_{labels}" if labels else "match_ratio_vs_seed_count")
 
     
 def format_for_plotting(grouped_results, label_key):
@@ -124,14 +178,10 @@ def plot_seed_quality(
     )
 
     plt.grid(True)
-    plt.show()
+    _save_and_close(f"seed_quality_{_sanitize(metric_name)}")
 
 
-    import numpy as np
-import matplotlib.pyplot as plt
-
-
-def plot_match_ratio_histogram(results, 
+def plot_match_ratio_histogram(results,
                                graph_gen_func=None,
                                seeding_func=None,
                                algorithm=None,
@@ -212,4 +262,55 @@ def plot_match_ratio_histogram(results,
     plt.xticks(rotation=45)
 
     plt.tight_layout()
-    plt.show()
+
+    name_parts = ["match_ratio_hist"]
+    for func in (graph_gen_func, seeding_func, algorithm):
+        if func is not None:
+            name_parts.append(_sanitize(getattr(func, "__name__", func)))
+    if seed_count is not None:
+        name_parts.append(f"seeds{seed_count}")
+    _save_and_close("_".join(name_parts))
+
+
+def plot_match_ratio_by_seed_count(
+    df,
+    seed_nums_list=SEED_COUNTS,
+    seed_col="num_seeds",
+    score_col="match_ratio",
+    bins=10
+):
+    """
+    Plots one match-ratio histogram per seed count, from a cached feature
+    dataset (FeatureEngineering.dataset_cache), one row per trial.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Cached feature dataset with at least seed_col and score_col columns.
+
+    seed_nums_list : list
+        Seed counts to plot one histogram for. Values with no matching rows
+        are skipped.
+
+    bins : int
+        Number of histogram bins, spanning the full [0, 1] match ratio range.
+    """
+
+    for s in seed_nums_list:
+
+        scores = df.loc[df[seed_col] == s, score_col]
+
+        if scores.empty:
+            print(f"[plot] no rows for {seed_col}={s}, skipping")
+            continue
+
+        plt.figure(figsize=(8, 5))
+        plt.hist(scores, bins=bins, range=(0, 1), edgecolor="black")
+
+        plt.xlabel("Match Ratio")
+        plt.ylabel("Number of Trials")
+        plt.title(f"Match Ratio Distribution ({s} seeds, n={len(scores)})")
+
+        plt.grid(True)
+        plt.tight_layout()
+        _save_and_close(f"match_ratio_hist_seeds_{s}")

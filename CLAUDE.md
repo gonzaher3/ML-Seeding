@@ -55,14 +55,19 @@ Every experiment is a loop over trials, each trial:
   Runs many trials in parallel; one row per trial = feature vector + `match_ratio`
   target.
 
-- **Model** — `FeatureEngineering/model.py`. Estimator-agnostic:
+- **Model** — `FeatureEngineering/model.py` is the estimator-agnostic engine:
   `train_model(df, estimator=None)` and `cross_validate_model(df, estimator=None)`
-  take any sklearn regressor / Pipeline (default `make_random_forest()`;
-  `make_knn()` also provided — scaled, since KNN is distance-based).
-  `train_model` reports R^2 / MSE / RMSE / MAE + a feature-importance Series
-  (native for trees, permutation importance otherwise). `predict_seed_score(model,
-  G1_nx, G2_nx, seeds_G1)` recomputes features for a candidate seed set and
+  take any sklearn regressor / Pipeline; `estimator=None` falls back to a default
+  RandomForest. `train_model` reports R^2 / MSE / RMSE / MAE + a feature-importance
+  Series (native for trees, permutation importance otherwise). `predict_seed_score(
+  model, G1_nx, G2_nx, seeds_G1)` recomputes features for a candidate seed set and
   returns predicted match ratio — works with whatever estimator was trained.
+  Concrete models live under `FeatureEngineering/models/` — one module each,
+  exposing a `make_*` builder (`RandomForest.make_random_forest`,
+  `HistGradientBoosting.make_hist_gradient_boosting`, `Ridge.make_ridge` and
+  `KNN.make_knn` — both scaled) plus any model-specific analysis
+  (`KNN.knn_k_sweep` sweeps neighbour count vs CV R^2 / RMSE). Add a new model as
+  a sibling module.
 
 - **ML-driven seeders** — `utils/SeedingMethods.py`
   - `rf_random_seeds` — sample N random seed sets, keep the one the RF scores best.
@@ -100,7 +105,9 @@ Every experiment is a loop over trials, each trial:
 | `utils/SeedingMethods.py` | Heuristic + ML seed selectors. |
 | `ExpandWhenStuck.py` | `graph_match_percolation` matcher. |
 | `FeatureEngineering/data.py` | Feature extraction + dataset generation. |
-| `FeatureEngineering/model.py` | Estimator-agnostic training / cross-validation (`train_model`, `cross_validate_model`, `make_random_forest`, `make_knn`) + `predict_seed_score`. |
+| `FeatureEngineering/dataset_cache.py` | Disk cache for the training dataset (`build_training_dataset`, `load_training_dataset`); one fingerprinted `.pkl` per graph generator under `data/feature_cache/`. |
+| `FeatureEngineering/model.py` | Estimator-agnostic training / cross-validation (`train_model`, `cross_validate_model`, `compute_feature_importance`) + `predict_seed_score`. |
+| `FeatureEngineering/models/` | One module per concrete model — `RandomForest.py` (`make_random_forest`), `HistGradientBoosting.py` (`make_hist_gradient_boosting`), `Ridge.py` (`make_ridge`), `KNN.py` (`make_knn`, `knn_k_sweep`). |
 | `utils/SeedQuality.py` | Seed-quality metrics. |
 | `utils/Plotting.py` | `plot_results` (mean +/- 95% CI vs seed count), `format_for_plotting`, histograms. |
 
