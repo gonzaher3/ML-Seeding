@@ -294,7 +294,26 @@ def plot_match_ratio_by_seed_count(
 
     bins : int
         Number of histogram bins, spanning the full [0, 1] match ratio range.
+
+    If seed_col is not a column in df (e.g. num_seeds was dropped once the
+    dataset was fixed to a single seed count), there is nothing to group by --
+    plots one histogram over the whole score_col instead.
     """
+
+    if seed_col not in df.columns:
+        scores = df[score_col]
+
+        plt.figure(figsize=(8, 5))
+        plt.hist(scores, bins=bins, range=(0, 1), edgecolor="black")
+
+        plt.xlabel("Match Ratio")
+        plt.ylabel("Number of Trials")
+        plt.title(f"Match Ratio Distribution (n={len(scores)})")
+
+        plt.grid(True)
+        plt.tight_layout()
+        _save_and_close("match_ratio_hist")
+        return
 
     for s in seed_nums_list:
 

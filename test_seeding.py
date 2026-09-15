@@ -9,8 +9,18 @@ from utils.Plotting import *
 from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
-from FeatureEngineering.dataset_cache import build_training_dataset, load_training_dataset
+from FeatureEngineering.dataset_cache import (
+    build_training_dataset,
+    load_training_dataset,
+    build_grouped_training_dataset,
+    load_grouped_training_dataset,
+)
 from FeatureEngineering.model import train_model, cross_validate_model
+from FeatureEngineering.ranking_eval import (
+    evaluate_pretrained,
+    evaluate_ranking,
+    cross_validate_ranking,
+)
 from FeatureEngineering.models.RandomForest import make_random_forest
 from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
 from FeatureEngineering.models.Ridge import make_ridge
@@ -210,7 +220,23 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
 
     Prints n / mean / variance / std per seed count, then plots one
     match-ratio histogram per seed count (utils.Plotting.plot_match_ratio_by_seed_count).
+
+    If seed_col is not a column in df (num_seeds dropped once the dataset
+    was fixed to a single seed count), there is nothing to group by --
+    reports and plots the whole score_col as one distribution instead.
     """
+    if seed_col not in df.columns:
+        scores = df[score_col]
+        print(f"\n{'n':>6}  {'mean':>8}  {'var':>10}  {'std':>8}")
+        print(
+            f"{len(scores):>6}  {scores.mean():>8.4f}  "
+            f"{scores.var():>10.6f}  {scores.std():>8.4f}"
+        )
+        plot_match_ratio_by_seed_count(
+            df, seed_nums_list, seed_col=seed_col, score_col=score_col, bins=bins
+        )
+        return
+
     print(f"\n{'seeds':>6}  {'n':>6}  {'mean':>8}  {'var':>10}  {'std':>8}")
 
     for s in seed_nums_list:
@@ -231,8 +257,89 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
     )
 
 
+def run_grouped_ranking_experiment(single_row_model, estimator=None):
+    """
+    The graph-grouped ranking experiment: M distinct graphs x K random seed
+    sets each (FeatureEngineering.data.generate_grouped_feature_dataset),
+    evaluated by whether a model picks the best-performing seed set on a
+    given graph -- not by regression R^2 across independent trials.
+
+    Runs two comparisons, both reported with the same metrics/baselines:
+      1. `single_row_model` (already trained on the independent-trial n=9
+         dataset, no retraining here) applied to every graph in this new
+         dataset -- none of which it has seen before.
+      2. A model trained fresh on part of THIS dataset, split by graph_id
+         (GroupShuffleSplit/GroupKFold -- never by row, see
+         FeatureEngineering/ranking_eval.py's module docstring).
+    """
+    GRAPH_GEN_FUNCS = [gen_ER_graphs]
+    SEEDING_FUNCS = [random_seeds]
+    ALGORITHMS = [graph_match_percolation]
+    TRAINING_SEED_NUMS = [9]
+    N_GRAPHS = 1600
+    K_SEED_SETS = 5
+
+    # df = build_grouped_training_dataset(
+    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
+    #     seeding_funcs=SEEDING_FUNCS,
+    #     seed_nums=TRAINING_SEED_NUMS,
+    #     algorithms=ALGORITHMS,
+    #     n_graphs=N_GRAPHS,
+    #     k_seed_sets=K_SEED_SETS,
+    #     overwrite=False,
+    # )
+
+    df = load_grouped_training_dataset(
+        graph_gen_funcs=GRAPH_GEN_FUNCS,
+        seeding_funcs=SEEDING_FUNCS,
+        seed_nums=TRAINING_SEED_NUMS,
+        algorithms=ALGORITHMS,
+        n_graphs=N_GRAPHS,
+        k_seed_sets=K_SEED_SETS,
+    )
+
+    print(
+        "\n1. Already-trained single-row model, zero retraining "
+        f"(n={len(df)} rows, {df['graph_id'].nunique()} unseen graphs):"
+    )
+    pretrained_metrics = evaluate_pretrained(single_row_model, df)
+    print(
+        f"   top1_accuracy = {pretrained_metrics['top1_accuracy']:.3f}"
+        f"  (chance = {pretrained_metrics['chance_top1']:.3f})"
+    )
+    print(
+        f"   mean_regret   = {pretrained_metrics['mean_regret']:.4f}"
+        f"  (random pick = {pretrained_metrics['mean_random_regret']:.4f})"
+    )
+
+    print("\n2. Freshly trained model, graph-level 5-fold CV:")
+    cv_metrics = cross_validate_ranking(df, estimator, n_splits=5)
+    print(
+        f"   top1_accuracy = {cv_metrics['top1_accuracy_mean']:.3f} "
+        f"+/- {cv_metrics['top1_accuracy_std']:.3f}"
+        f"  (chance = {cv_metrics['chance_top1']:.3f})"
+    )
+    print(
+        f"   mean_regret   = {cv_metrics['mean_regret_mean']:.4f} "
+        f"+/- {cv_metrics['mean_regret_std']:.3f}"
+        f"  (random pick = {cv_metrics['mean_random_regret']:.4f})"
+    )
+
+    print("\n3. Freshly trained model, single graph-level holdout split:")
+    _, holdout_metrics, importance = evaluate_ranking(df, estimator)
+    print(
+        f"   top1_accuracy = {holdout_metrics['top1_accuracy']:.3f}"
+        f"  (chance = {holdout_metrics['chance_top1']:.3f})"
+    )
+    print(
+        f"   mean_regret   = {holdout_metrics['mean_regret']:.4f}"
+        f"  (random pick = {holdout_metrics['mean_random_regret']:.4f})"
+    )
+    print(importance.head(10))
+
+
 if __name__ == "__main__":
-    
+
     # ------------------------------------------------------------------
     # Training-data parameters. To extend the model across graph types later,
     # add generators to GRAPH_GEN_FUNCS -- each is cached in its own file, so
@@ -281,13 +388,12 @@ if __name__ == "__main__":
         knn_k_sweep(df, k_values=range(1, 51))
         raise SystemExit
 
-    # Optional analysis: how is match_ratio distributed within each cached
-    # seed count? Prints n/mean/variance/std per seed count and plots one
-    # histogram per seed count -- use this to pick a single seed count before
-    # dropping SEED_COUNTS down to one value (and num_seeds as a feature).
+    # Optional analysis: how is match_ratio distributed within the cached
+    # dataset? Prints n/mean/variance/std and plots a histogram, scoped to
+    # TRAINING_SEED_NUMS since df now only contains that one seed count.
     RUN_SEED_COUNT_ANALYSIS = False
     if RUN_SEED_COUNT_ANALYSIS:
-        analyze_seed_count_distributions(df)
+        analyze_seed_count_distributions(df, seed_nums_list=TRAINING_SEED_NUMS)
         raise SystemExit
 
     # Model under evaluation. Swap in another make_* builder -- or any sklearn
@@ -320,6 +426,17 @@ if __name__ == "__main__":
         f"   MAE = {metrics['mae']:.4f}"
     )
     print(importance.head(10))
+
+    # Second experiment, coexisting with the one above: instead of scoring
+    # regression accuracy across independent trials, generate M distinct
+    # graphs x K random seed sets each and score whether the model ranks the
+    # best seed set correctly ON a graph. Uses `model` (trained just above)
+    # as-is -- see run_grouped_ranking_experiment's docstring.
+    EXPERIMENT = "grouped_ranking"  # "single_row" (above) or "grouped_ranking" (below)
+    if EXPERIMENT == "grouped_ranking":
+        run_grouped_ranking_experiment(model, ESTIMATOR)
+        raise SystemExit
+
     # res = compare_seeding(
     #     gen_ER_graphs,
     #     [random_seeds, rf_random_seeds],

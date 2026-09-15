@@ -88,6 +88,123 @@ def run_feature_trial_wrapper(job):
         job["algorithm"],
     )
 
+def build_grouped_jobs(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets):
+    """
+    Like build_jobs, but each job represents one graph pair that will be
+    reused across k_seed_sets different seed-set draws (see
+    run_grouped_feature_trial) instead of one trial per job.
+    """
+    jobs = build_jobs(
+        graph_gen_funcs,
+        seeding_funcs,
+        seed_nums,
+        algorithms,
+        n_graphs,
+    )
+
+    for job in jobs:
+        job["k_seed_sets"] = k_seed_sets
+
+    return jobs
+
+
+def generate_grouped_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets):
+    """
+    Generates a dataframe where groups of k_seed_sets rows share the same
+    graph (tagged by "graph_id"), varying only the seed set -- for evaluating
+    whether a model can rank seed sets against each other on a fixed graph,
+    rather than only predicting match_ratio across different graphs.
+    """
+    jobs = build_grouped_jobs(
+        graph_gen_funcs,
+        seeding_funcs,
+        seed_nums,
+        algorithms,
+        n_graphs,
+        k_seed_sets,
+    )
+
+    rows_per_job = run_parallel(
+        jobs,
+        run_grouped_feature_trial_wrapper,
+        label="graphs",
+    )
+
+    flat_rows = [row for job_rows in rows_per_job for row in job_rows]
+
+    return pd.DataFrame(flat_rows)
+
+
+def run_grouped_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm, k_seed_sets):
+    """
+    Generates ONE graph pair, then draws k_seed_sets different seed sets on
+    it (seeding_func must be randomized -- a deterministic seeder would
+    return the same seed set every time), running the matcher and extracting
+    features for each. Returns a list of k_seed_sets feature dicts.
+    """
+    G1, G2_shuffled, optimal_perm = graph_gen_func()
+
+    G1_nx = nx.from_numpy_array(G1)
+    G2_nx = nx.from_numpy_array(G2_shuffled)
+
+    rows = []
+
+    for _ in range(k_seed_sets):
+
+        seeds_G1, seeds_G2 = seeding_func(
+            G1,
+            G2_shuffled,
+            n_seeds,
+            optimal_perm
+        )
+
+        partial_match = np.column_stack(
+            (seeds_G1, seeds_G2)
+        )
+
+        predicted_perm = algorithm(
+            G1,
+            G2_shuffled,
+            partial_match
+        )
+
+        score = np.mean(
+            predicted_perm == optimal_perm
+        )
+
+        features = compute_seed_features(
+            G1_nx,
+            G2_nx,
+            seeds_G1
+        )
+        features["match_ratio"] = score
+
+        rows.append(features)
+
+    return rows
+
+
+def run_grouped_feature_trial_wrapper(job):
+    """
+    Seeds this job deterministically, runs it, tags every resulting row with
+    this job's index as "graph_id" (all k_seed_sets rows share one graph).
+    """
+    np.random.seed(job["seed"])
+
+    rows = run_grouped_feature_trial(
+        job["graph_gen_func"],
+        job["seeding_func"],
+        job["seed_count"],
+        job["algorithm"],
+        job["k_seed_sets"],
+    )
+
+    for row in rows:
+        row["graph_id"] = job["index"]
+
+    return job["index"], rows
+
+
 def compute_seed_features(G1, G2, seeds_G1):
     """
     Computes features describing a candidate seed set.

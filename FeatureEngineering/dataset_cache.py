@@ -34,7 +34,11 @@ import pandas as pd
 
 import config
 from config import BASE_SEED
-from FeatureEngineering.data import FEATURE_SCHEMA_VERSION, generate_feature_dataset
+from FeatureEngineering.data import (
+    FEATURE_SCHEMA_VERSION,
+    generate_feature_dataset,
+    generate_grouped_feature_dataset,
+)
 
 
 # data/feature_cache/ under the project root.
@@ -97,6 +101,28 @@ def dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_tri
         "algorithms": [a.__name__ for a in algorithms],
         "seed_nums": [int(s) for s in seed_nums],
         "n_trials": int(n_trials),
+        "base_seed": int(BASE_SEED),
+        "feature_schema_version": str(FEATURE_SCHEMA_VERSION),
+    }
+
+
+def grouped_dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets):
+    """
+    Like dataset_metadata, but for the graph-grouped ranking dataset
+    (generate_grouped_feature_dataset): n_graphs distinct graphs x
+    k_seed_sets seed-set draws each, instead of one flat n_trials. The
+    explicit "kind" marker guarantees this never collides with a
+    dataset_metadata fingerprint even if every other parameter matched.
+    """
+    return {
+        "kind": "grouped",
+        "graph_gen_func": graph_gen_func.__name__,
+        "graph_params": _graph_params(graph_gen_func.__name__),
+        "seeding_funcs": [f.__name__ for f in seeding_funcs],
+        "algorithms": [a.__name__ for a in algorithms],
+        "seed_nums": [int(s) for s in seed_nums],
+        "n_graphs": int(n_graphs),
+        "k_seed_sets": int(k_seed_sets),
         "base_seed": int(BASE_SEED),
         "feature_schema_version": str(FEATURE_SCHEMA_VERSION),
     }
@@ -242,6 +268,110 @@ def load_training_dataset(
                 f"No cached dataset for {graph_gen_func.__name__} at {pkl_path}. "
                 f"Run build_training_dataset(...) with the same parameters first "
                 f"(or pass overwrite=True to force a rebuild)."
+            )
+
+        print(f"[cache] load {graph_gen_func.__name__}: {pkl_path.name}")
+        frames.append(pd.read_pickle(pkl_path))
+
+    return _concat(frames, graph_gen_funcs)
+
+
+def build_grouped_training_dataset(
+    graph_gen_funcs,
+    seeding_funcs,
+    seed_nums,
+    algorithms,
+    n_graphs,
+    k_seed_sets,
+    cache_dir=DEFAULT_CACHE_DIR,
+    overwrite=False,
+):
+    """
+    Like build_training_dataset, but for the graph-grouped ranking dataset:
+    n_graphs distinct graphs x k_seed_sets seed-set draws each (see
+    generate_grouped_feature_dataset), cached under its own fingerprint
+    (grouped_dataset_metadata) so it never collides with the single-row cache.
+
+    Deliberately a separate function rather than a shared/refactored one, so
+    the existing single-row cache path is never at risk from this addition.
+    """
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    print(f"[cache] dir: {cache_dir}")
+
+    frames = []
+
+    for graph_gen_func in graph_gen_funcs:
+        meta = grouped_dataset_metadata(
+            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets
+        )
+        pkl_path, meta_path = _paths(meta, cache_dir)
+
+        if pkl_path.exists() and not overwrite:
+            print(f"[cache] hit  {graph_gen_func.__name__}: {pkl_path.name}")
+            frames.append(pd.read_pickle(pkl_path))
+            continue
+
+        print(
+            f"[cache] miss {graph_gen_func.__name__}: generating "
+            f"~{n_graphs * k_seed_sets} rows ({n_graphs} graphs x "
+            f"{k_seed_sets} seed sets) -> {pkl_path.name}"
+        )
+
+        df = generate_grouped_feature_dataset(
+            graph_gen_funcs=[graph_gen_func],
+            seeding_funcs=seeding_funcs,
+            seed_nums=seed_nums,
+            algorithms=algorithms,
+            n_graphs=n_graphs,
+            k_seed_sets=k_seed_sets,
+        )
+
+        df.to_pickle(pkl_path)
+        meta_path.write_text(
+            json.dumps(
+                {
+                    **meta,
+                    "n_rows": len(df),
+                    "written": time.strftime("%Y-%m-%d %H:%M:%S"),
+                },
+                indent=2,
+            )
+        )
+        print(f"[cache] wrote {len(df)} rows -> {pkl_path.name}")
+        frames.append(df)
+
+    return _concat(frames, graph_gen_funcs)
+
+
+def load_grouped_training_dataset(
+    graph_gen_funcs,
+    seeding_funcs,
+    seed_nums,
+    algorithms,
+    n_graphs,
+    k_seed_sets,
+    cache_dir=DEFAULT_CACHE_DIR,
+):
+    """
+    Load and concatenate the cached grouped-ranking datasets for the given
+    generators. Never generates anything: raises FileNotFoundError if any
+    generator's cache file is missing.
+    """
+    cache_dir = Path(cache_dir)
+    frames = []
+
+    for graph_gen_func in graph_gen_funcs:
+        meta = grouped_dataset_metadata(
+            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets
+        )
+        pkl_path, _ = _paths(meta, cache_dir)
+
+        if not pkl_path.exists():
+            raise FileNotFoundError(
+                f"No cached grouped dataset for {graph_gen_func.__name__} at "
+                f"{pkl_path}. Run build_grouped_training_dataset(...) with the "
+                f"same parameters first (or pass overwrite=True to force a rebuild)."
             )
 
         print(f"[cache] load {graph_gen_func.__name__}: {pkl_path.name}")
