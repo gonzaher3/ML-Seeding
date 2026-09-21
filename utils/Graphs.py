@@ -25,6 +25,35 @@ def gen_ER_graphs(n=N_ER_NODES, p=EDGE_PROBABILITY, rho=ER_RHO, directed=False, 
     
     return G1, G2_shuffled, optimal_permutation
 
+def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, directed=False, loops=False):
+    """
+    Generates a pair of correlated inhomogeneous Erdős-Rényi graphs (G1, G2).
+    Each edge probability P_ij ~ Uniform(0,1) i.i.d. (independent of node
+    identity -- no hub structure), then G1/G2 are sampled as rho-correlated
+    Bernoulli(P_ij) pairs.
+    """
+    # 1. Sample a symmetric matrix of i.i.d. Uniform(0,1) edge probabilities.
+    P = np.random.uniform(size=(n, n))
+    P = np.triu(P, k=1)
+    P = P + P.T
+    if not loops:
+        np.fill_diagonal(P, 0)
+
+    # 2. Graph correlation in matrix form (same rho for every edge)
+    corr_mat = np.full((n, n), rho)
+
+    # 3. Sample two correlated child graphs from the probability matrix
+    G1, G2 = sample_edges_corr(P, corr_mat, directed=directed, loops=loops)
+
+    # 4. Shuffle G2 to simulate an actual graph matching problem
+    shuffle_perm = np.random.permutation(n)
+    G2_shuffled = G2[shuffle_perm][:, shuffle_perm]
+
+    # Compute unshuffling
+    optimal_permutation = np.argsort(shuffle_perm)
+
+    return G1, G2_shuffled, optimal_permutation
+
 def gen_SBM_graphs(directed=False, loops=False, n_per_block=N_PER_BLOCK, n_blocks=N_BLOCKS, rho=SBM_RHO, block_probs=BLOCK_PROBS):
     """
     Generates a pair of correlated SBM graphs and shuffles the second graph.

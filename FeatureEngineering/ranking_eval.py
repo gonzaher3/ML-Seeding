@@ -23,6 +23,7 @@ from FeatureEngineering.model import (
     DEFAULT_RANDOM_STATE,
     _resolve_estimator,
     compute_feature_importance,
+    make_classification_labels,
 )
 
 
@@ -84,11 +85,24 @@ def _rank_metrics(y_true, y_pred, groups):
     }
 
 
+def _score(model, X):
+    """
+    Rank-ordering score for a candidate seed set: predicted P(success)
+    (predict_proba) for a classifier, else the plain predicted match_ratio --
+    mirrors FeatureEngineering.model.predict_seed_score so ranking here
+    matches what the real rf_* seeders would do with this model.
+    """
+    if hasattr(model, "predict_proba"):
+        return model.predict_proba(X)[:, 1]
+    return model.predict(X)
+
+
 def evaluate_pretrained(
     model,
     df,
     target_column=DEFAULT_TARGET,
     group_column=DEFAULT_GROUP_COLUMN,
+    label_column=None,
 ):
     """
     Scores an ALREADY-TRAINED model (no fitting here) against every graph in
@@ -96,11 +110,20 @@ def evaluate_pretrained(
     (FeatureEngineering.data.generate_feature_dataset), so every graph_id
     here is guaranteed unseen by it. Tests whether a model with weak
     regression R^2 nonetheless ranks seed sets correctly within a graph.
+
+    ``label_column`` should be set (e.g. "match_success") when ``model`` is a
+    classifier trained via FeatureEngineering.model.make_classification_labels,
+    so that column -- if present in df -- is excluded from the features
+    fed to the model, matching what it was trained on. Ranking is always
+    scored against ``target_column`` (real match_ratio), never the label.
     """
-    X = df.drop(columns=[target_column, group_column])
+    exclude = {target_column, group_column}
+    if label_column:
+        exclude.add(label_column)
+    X = df.drop(columns=[c for c in exclude if c in df.columns])
     y_true = df[target_column]
 
-    predictions = model.predict(X)
+    predictions = _score(model, X)
 
     return _rank_metrics(y_true, predictions, df[group_column])
 
@@ -110,38 +133,68 @@ def evaluate_ranking(
     estimator=None,
     target_column=DEFAULT_TARGET,
     group_column=DEFAULT_GROUP_COLUMN,
+    label_column=None,
     test_size=0.2,
     random_state=DEFAULT_RANDOM_STATE,
 ):
     """
-    Fits estimator (any sklearn regressor / Pipeline; default RandomForest --
-    see FeatureEngineering.model._resolve_estimator) on a graph-level 80/20
-    split of df (every row of a given graph_id lands entirely in train or
-    entirely in test via GroupShuffleSplit -- see module docstring), and
-    reports ranking metrics on the held-out graphs.
+    Fits estimator (any sklearn regressor/classifier or Pipeline; default
+    RandomForest regressor -- see FeatureEngineering.model._resolve_estimator)
+    on a graph-level 80/20 split of df (every row of a given graph_id lands
+    entirely in train or entirely in test via GroupShuffleSplit -- see module
+    docstring), and reports ranking metrics on the held-out graphs.
+
+    label_column=None (default): regression, fits directly on target_column,
+    unchanged behavior.
+
+    label_column set (e.g. "match_success"): classification -- only the
+    TRAINING fold is passed through
+    FeatureEngineering.model.make_classification_labels (dropping the
+    ambiguous middle band; see config.SUCCESS_THRESHOLD/FAIL_THRESHOLD)
+    before fitting on label_column. The TEST fold is left intact (every
+    candidate, including ambiguous ones) so top1/regret still reflect the
+    full realistic distribution of candidates a real seeder would see;
+    ranking is always scored via _score (predict_proba) against true
+    target_column (match_ratio) values, never the binary label.
 
     Returns
     -------
     model, metrics (see _rank_metrics), feature_importance (pandas.Series)
     """
-    X = df.drop(columns=[target_column, group_column])
-    y = df[target_column]
+    exclude = {target_column, group_column}
+    if label_column:
+        exclude.add(label_column)
+    X = df.drop(columns=[c for c in exclude if c in df.columns])
+    y_true = df[target_column]
     groups = df[group_column]
 
     splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
-    train_idx, test_idx = next(splitter.split(X, y, groups))
+    train_idx, test_idx = next(splitter.split(X, y_true, groups))
 
-    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
-    y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+    X_test = X.iloc[test_idx]
+    y_test_true = y_true.iloc[test_idx]
+
+    if label_column:
+        train_labeled = make_classification_labels(
+            df.iloc[train_idx],
+            target_column=target_column,
+            label_column=label_column,
+            drop_target=False,
+        )
+        X_train = train_labeled.drop(columns=[c for c in exclude if c in train_labeled.columns])
+        y_train = train_labeled[label_column]
+    else:
+        X_train = X.iloc[train_idx]
+        y_train = y_true.iloc[train_idx]
 
     model = clone(_resolve_estimator(estimator, random_state))
     model.fit(X_train, y_train)
 
-    predictions = model.predict(X_test)
-    metrics = _rank_metrics(y_test, predictions, groups.iloc[test_idx])
+    predictions = _score(model, X_test)
+    metrics = _rank_metrics(y_test_true, predictions, groups.iloc[test_idx])
 
     feature_importance = compute_feature_importance(
-        model, X_test, y_test, X.columns, random_state=random_state
+        model, X_test, y_test_true, X.columns, random_state=random_state
     )
 
     return model, metrics, feature_importance
@@ -152,6 +205,7 @@ def cross_validate_ranking(
     estimator=None,
     target_column=DEFAULT_TARGET,
     group_column=DEFAULT_GROUP_COLUMN,
+    label_column=None,
     n_splits=5,
     random_state=DEFAULT_RANDOM_STATE,
 ):
@@ -161,26 +215,47 @@ def cross_validate_ranking(
     metric across folds -- mirrors cross_validate_model's
     report-mean-and-std-across-folds pattern, for the ranking task instead
     of regression R^2.
+
+    See evaluate_ranking's docstring for label_column (classification mode):
+    each fold's TRAINING portion only is filtered/labeled via
+    make_classification_labels; the held-out portion keeps every candidate
+    and is always scored against real target_column (match_ratio) values.
     """
-    X = df.drop(columns=[target_column, group_column])
-    y = df[target_column]
+    exclude = {target_column, group_column}
+    if label_column:
+        exclude.add(label_column)
+    X = df.drop(columns=[c for c in exclude if c in df.columns])
+    y_true = df[target_column]
     groups = df[group_column]
 
     splitter = GroupKFold(n_splits=n_splits)
 
     fold_metrics = []
 
-    for train_idx, test_idx in splitter.split(X, y, groups):
+    for train_idx, test_idx in splitter.split(X, y_true, groups):
 
-        X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
-        y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+        X_test = X.iloc[test_idx]
+        y_test_true = y_true.iloc[test_idx]
+
+        if label_column:
+            train_labeled = make_classification_labels(
+                df.iloc[train_idx],
+                target_column=target_column,
+                label_column=label_column,
+                drop_target=False,
+            )
+            X_train = train_labeled.drop(columns=[c for c in exclude if c in train_labeled.columns])
+            y_train = train_labeled[label_column]
+        else:
+            X_train = X.iloc[train_idx]
+            y_train = y_true.iloc[train_idx]
 
         model = clone(_resolve_estimator(estimator, random_state))
         model.fit(X_train, y_train)
 
-        predictions = model.predict(X_test)
+        predictions = _score(model, X_test)
         fold_metrics.append(
-            _rank_metrics(y_test, predictions, groups.iloc[test_idx])
+            _rank_metrics(y_test_true, predictions, groups.iloc[test_idx])
         )
 
     def _agg(key):

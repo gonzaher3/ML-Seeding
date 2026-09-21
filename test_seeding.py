@@ -15,13 +15,13 @@ from FeatureEngineering.dataset_cache import (
     build_grouped_training_dataset,
     load_grouped_training_dataset,
 )
-from FeatureEngineering.model import train_model, cross_validate_model
+from FeatureEngineering.model import train_model, cross_validate_model, make_classification_labels
 from FeatureEngineering.ranking_eval import (
     evaluate_pretrained,
     evaluate_ranking,
     cross_validate_ranking,
 )
-from FeatureEngineering.models.RandomForest import make_random_forest
+from FeatureEngineering.models.RandomForest import make_random_forest, make_random_forest_classifier
 from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
 from FeatureEngineering.models.Ridge import make_ridge
 from FeatureEngineering.models.KNN import make_knn, knn_k_sweep
@@ -257,7 +257,7 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
     )
 
 
-def run_grouped_ranking_experiment(single_row_model, estimator=None):
+def run_grouped_ranking_experiment(single_row_model, estimator=None, label_column=None):
     """
     The graph-grouped ranking experiment: M distinct graphs x K random seed
     sets each (FeatureEngineering.data.generate_grouped_feature_dataset),
@@ -271,6 +271,11 @@ def run_grouped_ranking_experiment(single_row_model, estimator=None):
       2. A model trained fresh on part of THIS dataset, split by graph_id
          (GroupShuffleSplit/GroupKFold -- never by row, see
          FeatureEngineering/ranking_eval.py's module docstring).
+
+    label_column: pass "match_success" (or whatever label column TASK ==
+    "classification" was trained with below) to rank via predict_proba and
+    fit fresh models on the success/fail label instead of match_ratio -- see
+    FeatureEngineering/ranking_eval.py's evaluate_ranking docstring.
     """
     GRAPH_GEN_FUNCS = [gen_ER_graphs]
     SEEDING_FUNCS = [random_seeds]
@@ -302,7 +307,7 @@ def run_grouped_ranking_experiment(single_row_model, estimator=None):
         "\n1. Already-trained single-row model, zero retraining "
         f"(n={len(df)} rows, {df['graph_id'].nunique()} unseen graphs):"
     )
-    pretrained_metrics = evaluate_pretrained(single_row_model, df)
+    pretrained_metrics = evaluate_pretrained(single_row_model, df, label_column=label_column)
     print(
         f"   top1_accuracy = {pretrained_metrics['top1_accuracy']:.3f}"
         f"  (chance = {pretrained_metrics['chance_top1']:.3f})"
@@ -313,7 +318,7 @@ def run_grouped_ranking_experiment(single_row_model, estimator=None):
     )
 
     print("\n2. Freshly trained model, graph-level 5-fold CV:")
-    cv_metrics = cross_validate_ranking(df, estimator, n_splits=5)
+    cv_metrics = cross_validate_ranking(df, estimator, label_column=label_column, n_splits=5)
     print(
         f"   top1_accuracy = {cv_metrics['top1_accuracy_mean']:.3f} "
         f"+/- {cv_metrics['top1_accuracy_std']:.3f}"
@@ -326,7 +331,7 @@ def run_grouped_ranking_experiment(single_row_model, estimator=None):
     )
 
     print("\n3. Freshly trained model, single graph-level holdout split:")
-    _, holdout_metrics, importance = evaluate_ranking(df, estimator)
+    _, holdout_metrics, importance = evaluate_ranking(df, estimator, label_column=label_column)
     print(
         f"   top1_accuracy = {holdout_metrics['top1_accuracy']:.3f}"
         f"  (chance = {holdout_metrics['chance_top1']:.3f})"
@@ -396,35 +401,70 @@ if __name__ == "__main__":
         analyze_seed_count_distributions(df, seed_nums_list=TRAINING_SEED_NUMS)
         raise SystemExit
 
-    # Model under evaluation. Swap in another make_* builder -- or any sklearn
-    # regressor / Pipeline -- to compare; the cached dataset is unchanged.
-    # ESTIMATOR = make_ridge()
-    # ESTIMATOR = make_hist_gradient_boosting()
-    ESTIMATOR = make_random_forest()
-    # ESTIMATOR = make_knn(n_neighbors=15)
+    # Toggle: train a match_ratio regressor, or reframe as binary success/fail
+    # classification (match_ratio is heavily bimodal near the percolation
+    # critical seed count -- see SUCCESS_THRESHOLD / FAIL_THRESHOLD in
+    # config.py). Flip this one line to switch; everything below adapts.
+    TASK = "regression"  # "regression" or "classification"
+
+    if TASK == "classification":
+        ESTIMATOR = make_random_forest_classifier()
+        train_df = make_classification_labels(df)
+        TARGET_COLUMN = "match_success"
+        print(
+            f"Classification labels: {len(train_df)}/{len(df)} rows kept "
+            f"({(train_df['match_success'] == 1).sum()} success / "
+            f"{(train_df['match_success'] == 0).sum()} fail)"
+        )
+    else:
+        # Model under evaluation. Swap in another make_* builder -- or any sklearn
+        # regressor / Pipeline -- to compare; the cached dataset is unchanged.
+        # ESTIMATOR = make_ridge()
+        # ESTIMATOR = make_hist_gradient_boosting()
+        ESTIMATOR = make_random_forest()
+        # ESTIMATOR = make_knn(n_neighbors=15)
+        train_df = df
+        TARGET_COLUMN = "match_ratio"
 
     # 2. Cross-validate before spending time on the comparison sweep. One 80/20
     #    holdout R^2 is too noisy on this data to trust; k-fold shows whether the
     #    model explains real variance in match_ratio and how stable that is.
-    cv = cross_validate_model(df, ESTIMATOR, n_splits=5)
-    print(
-        f"5-fold CV R^2  = {cv['test_r2_mean']:.3f} +/- {cv['test_r2_std']:.3f}"
-        f"   folds={np.round(cv['test_r2_folds'], 3).tolist()}"
-    )
-    print(
-        f"5-fold CV RMSE = {cv['test_rmse_mean']:.3f}"
-        f"   (mean train R^2 {cv['train_r2_mean']:.3f},"
-        f" overfit gap {cv['train_r2_mean'] - cv['test_r2_mean']:.3f})"
-    )
+    cv = cross_validate_model(train_df, ESTIMATOR, target_column=TARGET_COLUMN, n_splits=5)
+    if TASK == "classification":
+        print(
+            f"5-fold CV accuracy = {cv['test_accuracy_mean']:.3f} +/- {cv['test_accuracy_std']:.3f}"
+            f"   folds={np.round(cv['test_accuracy_folds'], 3).tolist()}"
+        )
+        print(
+            f"5-fold CV F1 = {cv['test_f1_mean']:.3f}   ROC-AUC = {cv['test_roc_auc_mean']:.3f}"
+            f"   (mean train accuracy {cv['train_accuracy_mean']:.3f})"
+        )
+    else:
+        print(
+            f"5-fold CV R^2  = {cv['test_r2_mean']:.3f} +/- {cv['test_r2_std']:.3f}"
+            f"   folds={np.round(cv['test_r2_folds'], 3).tolist()}"
+        )
+        print(
+            f"5-fold CV RMSE = {cv['test_rmse_mean']:.3f}"
+            f"   (mean train R^2 {cv['train_r2_mean']:.3f},"
+            f" overfit gap {cv['train_r2_mean'] - cv['test_r2_mean']:.3f})"
+        )
 
     # 3. Fit the model that will guide seeding (train_model keeps its own 80/20
-    #    split; the single holdout R^2 below is just one such split -- trust the
-    #    k-fold numbers above) and show what it leans on.
-    model, metrics, importance, _ = train_model(df, ESTIMATOR)
-    print(
-        f"\nHoldout R^2 = {metrics['r2']:.4f}   RMSE = {metrics['rmse']:.4f}"
-        f"   MAE = {metrics['mae']:.4f}"
-    )
+    #    split; the single holdout metric below is just one such split -- trust
+    #    the k-fold numbers above) and show what it leans on.
+    model, metrics, importance, _ = train_model(train_df, ESTIMATOR, target_column=TARGET_COLUMN)
+    if TASK == "classification":
+        print(
+            f"\nHoldout accuracy = {metrics['accuracy']:.4f}   F1 = {metrics['f1']:.4f}"
+            f"   precision = {metrics['precision']:.4f}   recall = {metrics['recall']:.4f}"
+            + (f"   ROC-AUC = {metrics['roc_auc']:.4f}" if "roc_auc" in metrics else "")
+        )
+    else:
+        print(
+            f"\nHoldout R^2 = {metrics['r2']:.4f}   RMSE = {metrics['rmse']:.4f}"
+            f"   MAE = {metrics['mae']:.4f}"
+        )
     print(importance.head(10))
 
     # Second experiment, coexisting with the one above: instead of scoring
@@ -434,7 +474,8 @@ if __name__ == "__main__":
     # as-is -- see run_grouped_ranking_experiment's docstring.
     EXPERIMENT = "grouped_ranking"  # "single_row" (above) or "grouped_ranking" (below)
     if EXPERIMENT == "grouped_ranking":
-        run_grouped_ranking_experiment(model, ESTIMATOR)
+        label_column = "match_success" if TASK == "classification" else None
+        run_grouped_ranking_experiment(model, ESTIMATOR, label_column=label_column)
         raise SystemExit
 
     # res = compare_seeding(

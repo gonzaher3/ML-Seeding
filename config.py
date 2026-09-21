@@ -16,6 +16,10 @@ N_ER_NODES = 400
 EDGE_PROBABILITY = .06
 ER_RHO = .6
 
+# Inhomogeneous ER Constants
+N_IER_NODES = 600
+IER_RHO = .6
+
 #Power Law Constants
 N_PL_NODES = 600
 ALPHA = 2.5
@@ -46,3 +50,12 @@ np.random.seed(BASE_SEED)
 
 # Random Forest Regressor
 RF_MODEL = None
+
+# Classification framing for the match_ratio target ("success" vs "fail"
+# seed sets) -- see FeatureEngineering/model.py::make_classification_labels.
+# match_ratio is heavily bimodal near the percolation critical seed count
+# (test_seeding.py TRAINING_SEED_NUMS); rows with match_ratio >= SUCCESS_THRESHOLD
+# are labeled success, <= FAIL_THRESHOLD are labeled fail, and rows strictly
+# between the two (ambiguous) are dropped when training a classifier.
+SUCCESS_THRESHOLD = 0.8
+FAIL_THRESHOLD = 0.2
