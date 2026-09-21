@@ -25,15 +25,15 @@ def gen_ER_graphs(n=N_ER_NODES, p=EDGE_PROBABILITY, rho=ER_RHO, directed=False, 
     
     return G1, G2_shuffled, optimal_permutation
 
-def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, directed=False, loops=False):
+def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, beta_a=1, beta_b=10, directed=False, loops=False):
     """
     Generates a pair of correlated inhomogeneous Erdős-Rényi graphs (G1, G2).
-    Each edge probability P_ij ~ Uniform(0,1) i.i.d. (independent of node
-    identity -- no hub structure), then G1/G2 are sampled as rho-correlated
-    Bernoulli(P_ij) pairs.
+    Each edge probability P_ij ~ Beta(beta_a, beta_b) i.i.d. (independent of
+    node identity -- no hub structure, since the draw is per-edge rather than
+    per-node), then G1/G2 are sampled as rho-correlated Bernoulli(P_ij) pairs.
     """
-    # 1. Sample a symmetric matrix of i.i.d. Uniform(0,1) edge probabilities.
-    P = np.random.uniform(size=(n, n))
+    # 1. Sample a symmetric matrix of i.i.d. Beta(beta_a, beta_b) edge probabilities.
+    P = np.random.beta(beta_a, beta_b, size=(n, n))
     P = np.triu(P, k=1)
     P = P + P.T
     if not loops:

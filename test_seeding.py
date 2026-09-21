@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from itertools import combinations
 import matplotlib.pyplot as plt
 from Experiments import run_experiments, set_shared_model
@@ -358,9 +359,9 @@ if __name__ == "__main__":
     # Trained/evaluated at a single seed count instead of sweeping SEED_COUNTS,
     # so num_seeds can be dropped as a feature (see analyze_seed_count_distributions
     # below / FEATURE_SCHEMA_VERSION=3 in FeatureEngineering/data.py). 9 is the
-    # percolation matcher's critical transition point for this generator/seeding
-    # combo -- match_ratio is most bimodal (least determined by count, most by
-    # which seeds were picked) there; see outputs/2026-09-15_09-08-54/.
+    # percolation matcher's critical transition point for gen_ER_graphs (8 is the
+    # equivalent for gen_IER_graphs -- see RUN_IER_SEED_COUNT_SWEEP below / outputs/
+    # 2026-09-21_11-15-57/). match_ratio is most bimodal there.
     TRAINING_SEED_NUMS = [9]
 
     # 1. First run (and after any change to the parameters above or to the ER
@@ -401,11 +402,40 @@ if __name__ == "__main__":
         analyze_seed_count_distributions(df, seed_nums_list=TRAINING_SEED_NUMS)
         raise SystemExit
 
+    # Optional analysis: how is match_ratio distributed across seed counts for
+    # a generator, before committing to a single TRAINING_SEED_NUMS? Runs a
+    # live sweep via Experiments.run_experiments (match_ratio only, no feature
+    # extraction / dataset cache involved) instead of load_training_dataset --
+    # num_seeds was dropped from the cached feature schema in v3 (see
+    # FEATURE_SCHEMA_VERSION in FeatureEngineering/data.py), so there is
+    # nothing to group by in a cached dataset anymore. Swap SWEEP_GRAPH_GEN
+    # for another generator to sweep a different graph type.
+    RUN_IER_SEED_COUNT_SWEEP = False
+    if RUN_IER_SEED_COUNT_SWEEP:
+        SWEEP_GRAPH_GEN = gen_IER_graphs
+        SWEEP_SEED_COUNTS = [6, 7, 8, 9, 10]
+        SWEEP_TRIALS = 1000
+
+        grouped = run_experiments(
+            graph_gen_funcs=[SWEEP_GRAPH_GEN],
+            seeding_funcs=[random_seeds],
+            seed_nums=SWEEP_SEED_COUNTS,
+            algorithms=[graph_match_percolation],
+            n_trials=SWEEP_TRIALS,
+        )
+        sweep_df = pd.DataFrame([
+            {"num_seeds": group["seed_count"], "match_ratio": score}
+            for group in grouped
+            for score in group["scores"]
+        ])
+        analyze_seed_count_distributions(sweep_df, seed_nums_list=SWEEP_SEED_COUNTS)
+        raise SystemExit
+
     # Toggle: train a match_ratio regressor, or reframe as binary success/fail
     # classification (match_ratio is heavily bimodal near the percolation
     # critical seed count -- see SUCCESS_THRESHOLD / FAIL_THRESHOLD in
     # config.py). Flip this one line to switch; everything below adapts.
-    TASK = "regression"  # "regression" or "classification"
+    TASK = "classification"  # "regression" or "classification"
 
     if TASK == "classification":
         ESTIMATOR = make_random_forest_classifier()
@@ -472,7 +502,13 @@ if __name__ == "__main__":
     # graphs x K random seed sets each and score whether the model ranks the
     # best seed set correctly ON a graph. Uses `model` (trained just above)
     # as-is -- see run_grouped_ranking_experiment's docstring.
-    EXPERIMENT = "grouped_ranking"  # "single_row" (above) or "grouped_ranking" (below)
+    # NOTE: run_grouped_ranking_experiment has its own hardcoded
+    # GRAPH_GEN_FUNCS=[gen_ER_graphs] / TRAINING_SEED_NUMS=[9] and loads a
+    # SEPARATE cached grouped dataset -- there is no grouped IER n=8 dataset
+    # yet, so running this now would score the IER-trained `model` against
+    # unrelated ER data. Left on "single_row" until that grouped dataset
+    # exists for gen_IER_graphs.
+    EXPERIMENT = "single_row"  # "single_row" (above) or "grouped_ranking" (below)
     if EXPERIMENT == "grouped_ranking":
         label_column = "match_success" if TASK == "classification" else None
         run_grouped_ranking_experiment(model, ESTIMATOR, label_column=label_column)

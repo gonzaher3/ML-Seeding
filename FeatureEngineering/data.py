@@ -12,7 +12,15 @@ from Experiments import build_jobs, run_parallel
 #   2 : seed-set features computed from G1 only (no G2-seed leakage)
 #   3 : num_seeds dropped (was leaking seed-count signal into match_ratio
 #       prediction independent of seed quality)
-FEATURE_SCHEMA_VERSION = "3"
+#   4 : added seed-coverage distance features (max/avg/std shortest-path
+#       distance from every non-seed vertex to its nearest seed, via one
+#       multi-source BFS -- the continuous generalization of seed_exposure's
+#       fixed 1-hop cutoff; see compute_seed_coverage_features)
+#   5 : added seed_coverage_entropy (sum of per-non-seed-vertex binary
+#       entropy of "fraction of seeds touching this vertex" -- a redundancy/
+#       diversity measure of the seed set's neighborhoods, under an
+#       independent-per-vertex approximation; see compute_seed_entropy_features)
+FEATURE_SCHEMA_VERSION = "5"
 
 
 def generate_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
@@ -147,6 +155,11 @@ def run_grouped_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm, 
     G1_nx = nx.from_numpy_array(G1)
     G2_nx = nx.from_numpy_array(G2_shuffled)
 
+    # Whole-graph features (and G1's clustering dict) don't depend on the
+    # seed set -- computed once here instead of once per k_seed_sets draw
+    # (see compute_whole_graph_features / compute_seed_features).
+    whole_graph_features, G1_clustering = compute_whole_graph_features(G1_nx, G2_nx)
+
     rows = []
 
     for _ in range(k_seed_sets):
@@ -172,11 +185,9 @@ def run_grouped_feature_trial(graph_gen_func, seeding_func, n_seeds, algorithm, 
             predicted_perm == optimal_perm
         )
 
-        features = compute_seed_features(
-            G1_nx,
-            G2_nx,
-            seeds_G1
-        )
+        features = dict(whole_graph_features)
+        for key, value in compute_single_graph_seed_features(G1_nx, seeds_G1, G1_clustering).items():
+            features[f"G1_{key}"] = value
         features["match_ratio"] = score
 
         rows.append(features)
@@ -205,6 +216,43 @@ def run_grouped_feature_trial_wrapper(job):
     return job["index"], rows
 
 
+def compute_whole_graph_features(G1, G2):
+    """
+    Whole-graph structural features of G1, G2, and their differences -- the
+    part of compute_seed_features that does not depend on the seed set, split
+    out so code that evaluates several seed sets on the SAME graph pair (e.g.
+    run_grouped_feature_trial) can compute it once instead of once per seed
+    set.
+
+    Returns
+    -------
+    features : dict
+        The G1_*/G2_*/*_difference whole-graph columns.
+    G1_clustering : dict
+        nx.clustering(G1), also returned so compute_single_graph_seed_features
+        can reuse it for the seed-specific clustering stats instead of
+        recomputing each seed's coefficient from scratch.
+    """
+
+    features = {}
+
+    G1_clustering = nx.clustering(G1)
+
+    graph_features_G1 = compute_graph_features(G1, clustering=G1_clustering)
+    graph_features_G2 = compute_graph_features(G2)
+
+    for key in graph_features_G1:
+
+        value_G1 = graph_features_G1[key]
+        value_G2 = graph_features_G2[key]
+
+        features[f"G1_{key}"] = value_G1
+        features[f"G2_{key}"] = value_G2
+        features[f"{key}_difference"] = abs(value_G1 - value_G2)
+
+    return features, G1_clustering
+
+
 def compute_seed_features(G1, G2, seeds_G1):
     """
     Computes features describing a candidate seed set.
@@ -219,38 +267,46 @@ def compute_seed_features(G1, G2, seeds_G1):
       - seed-set features computed inside G1 only.
 
     Nothing here depends on the location of the seeds within G2.
+
+    For evaluating multiple seed sets on the same graph pair, call
+    compute_whole_graph_features once and compute_single_graph_seed_features
+    per seed set instead (see run_grouped_feature_trial) to avoid recomputing
+    the whole-graph stats redundantly.
     """
 
-    features = {}
+    whole_graph_features, G1_clustering = compute_whole_graph_features(G1, G2)
 
-    # Whole-graph structural features: G1, G2, and their differences.
-    graph_features_G1 = compute_graph_features(G1)
-    graph_features_G2 = compute_graph_features(G2)
-
-    for key in graph_features_G1:
-
-        value_G1 = graph_features_G1[key]
-        value_G2 = graph_features_G2[key]
-
-        features[f"G1_{key}"] = value_G1
-        features[f"G2_{key}"] = value_G2
-        features[f"{key}_difference"] = abs(value_G1 - value_G2)
+    features = dict(whole_graph_features)
 
     # Seed-set features: only the chosen G1 vertices are known at selection time.
-    for key, value in compute_single_graph_seed_features(G1, seeds_G1).items():
+    for key, value in compute_single_graph_seed_features(G1, seeds_G1, G1_clustering).items():
         features[f"G1_{key}"] = value
 
     return features
 
-def compute_graph_features(G):
+def compute_graph_features(G, clustering=None):
     """
     Computes structural features of the entire graph.
+
+    clustering: optional pre-computed nx.clustering(G) dict. nx.average_clustering
+    computes every node's local coefficient internally and discards all but the
+    mean, so when a caller already has that dict (e.g. compute_whole_graph_features,
+    sharing it with the seed-specific clustering stats for G1) it can be passed in
+    here to avoid computing it twice. Computed fresh if omitted.
     """
 
     degrees = np.array([
         degree
         for _, degree in G.degree()
     ])
+
+    if clustering is None:
+        clustering = nx.clustering(G)
+
+    avg_clustering = (
+        float(np.mean(list(clustering.values())))
+        if clustering else 0.0
+    )
 
     return {
         "avg_deg": degrees.mean(),
@@ -260,25 +316,32 @@ def compute_graph_features(G):
 
         "density": nx.density(G),
 
-        "avg_clustering": nx.average_clustering(G),
+        "avg_clustering": avg_clustering,
 
         "num_connected_components":
             nx.number_connected_components(G),
     }
 
 
-def compute_single_graph_seed_features(G, seeds):
+def compute_single_graph_seed_features(G, seeds, clustering):
     """
     Computes structural properties of a seed set inside one graph.
+
+    clustering: pre-computed nx.clustering(G) dict, see compute_graph_features.
     """
+
+    n = G.number_of_nodes()
+    dist_to_nearest_seed = compute_seed_coverage_dists(G, seeds)
 
     features = {}
 
     features.update(compute_degree_features(G, seeds))
     features.update(compute_neighbor_features(G, seeds))
-    features.update(compute_clustering_features(G, seeds))
+    features.update(compute_clustering_features(seeds, clustering))
     features.update(compute_distance_features(G, seeds))
-    features.update(compute_exposure_features(G, seeds))
+    features.update(compute_exposure_features(n, dist_to_nearest_seed))
+    features.update(compute_seed_coverage_features(seeds, n, dist_to_nearest_seed))
+    features.update(compute_seed_entropy_features(G, seeds, n))
 
     return features
 
@@ -344,19 +407,22 @@ def compute_neighbor_features(G, seeds):
     }
 
 
-def compute_clustering_features(G, seeds):
+def compute_clustering_features(seeds, clustering):
     """
-    Local clustering coefficient statistics of the seed nodes.
+    Local clustering coefficient statistics of the seed nodes, from a
+    pre-computed nx.clustering(G) dict (see compute_graph_features -- shared
+    with the whole-graph avg_clustering stat so each seed's coefficient
+    isn't computed twice).
     """
 
-    clustering = np.array([
-        nx.clustering(G, node)
+    values = np.array([
+        clustering[node]
         for node in seeds
     ])
 
     return {
-        "avg_seed_clustering": clustering.mean(),
-        "seed_clustering_std": clustering.std(),
+        "avg_seed_clustering": values.mean(),
+        "seed_clustering_std": values.std(),
     }
 
 
@@ -399,24 +465,122 @@ def compute_distance_features(G, seeds):
         "min_seed_pairwise_dist": distances.min(),
     }
 
-def compute_exposure_features(G, seeds):
+def compute_exposure_features(n, dist_to_nearest_seed):
     """
-    Measures how much of the graph is immediately exposed
-    by the seed set.
+    Measures how much of the graph is immediately exposed by the seed set:
+    the fraction of all vertices at distance exactly 1 from their nearest
+    seed. Seeds themselves are always at distance 0 (see
+    compute_seed_coverage_dists), so they're naturally excluded here without
+    an explicit check.
+
+    dist_to_nearest_seed is the shared multi-source-BFS result (see
+    compute_seed_coverage_dists / compute_single_graph_seed_features) --
+    reused here instead of re-walking a separate neighbor union, since this
+    is exactly that same distance-1 count.
+    """
+
+    exposed = sum(
+        1
+        for d in dist_to_nearest_seed.values()
+        if d == 1
+    )
+
+    return {
+        "seed_exposure": exposed / n
+    }
+
+
+def compute_seed_coverage_dists(G, seeds):
+    """
+    Shortest-path distance from every vertex to its nearest seed: one
+    multi-source BFS from the whole seed set, shared by
+    compute_exposure_features and compute_seed_coverage_features (see
+    compute_single_graph_seed_features) so it's computed once per trial
+    instead of twice.
+    """
+
+    return nx.multi_source_dijkstra_path_length(G, set(seeds))
+
+
+def compute_seed_coverage_features(seeds, n, dist_to_nearest_seed):
+    """
+    Summarizes dist_to_nearest_seed (see compute_seed_coverage_dists) over
+    all non-seed vertices -- the continuous generalization of
+    seed_exposure's fixed 1-hop cutoff.
+
+    max_dist_to_seeds is the seed set's covering radius: how far the single
+    worst-covered vertex sits from any seed. avg_dist_to_seeds is the
+    typical vertex's coverage depth. std_dist_to_seeds captures how uneven
+    that coverage is (one distant pocket vs. uniformly mediocre reach).
+
+    Vertices unreachable from every seed (a disconnected component) are
+    treated as maximally far, matching the "treat disconnected as maximally
+    far" convention used by seed_dispersion / average_distance_to_hubs in
+    utils/SeedQuality.py.
     """
 
     seed_set = set(seeds)
 
-    exposed_nodes = set()
-
-    for seed in seeds:
-        exposed_nodes.update(G.neighbors(seed))
-
-    exposed_nodes -= seed_set
+    distances = np.array([
+        dist_to_nearest_seed.get(node, n)
+        for node in range(n)
+        if node not in seed_set
+    ])
 
     return {
-        "seed_exposure": (
-            len(exposed_nodes) /
-            G.number_of_nodes()
-        )
+        "max_dist_to_seeds": distances.max(),
+        "avg_dist_to_seeds": distances.mean(),
+        "std_dist_to_seeds": distances.std(),
+    }
+
+
+def compute_seed_entropy_features(G, seeds, n):
+    """
+    Entropy (in bits) of the seed set's coverage pattern across non-seed
+    vertices -- a redundancy/diversity measure of the seeds' neighborhoods,
+    distinct from seed_exposure (which only asks "touched by >=1 seed",
+    treating "touched by 1 of 8" and "touched by all 8" identically).
+
+    For each non-seed vertex t, p_t = (number of seeds adjacent to t) / len(seeds)
+    -- estimated directly from the seed set, since with only len(seeds) seeds
+    there's no way to reliably estimate a joint distribution over the full
+    2^(n-len(seeds))-sized space of possible coverage vectors (frequency-based
+    entropy over exact vectors would be degenerate: with this few seeds vs.
+    that many possible vectors, no two ever coincide by chance, so it would
+    trivially always read log2(len(seeds))). Instead this treats each vertex's
+    "is a given seed touching it" as its own independent yes/no question,
+    estimable from len(seeds) samples, and sums the per-vertex binary entropy
+    H(p_t) = -p_t*log2(p_t) - (1-p_t)*log2(1-p_t) over all non-seed vertices.
+
+    This is the entropy of the maximum-entropy (independent-coordinates)
+    distribution consistent with the observed per-vertex rates -- an upper
+    bound on the seed set's true joint coverage entropy, since any real
+    correlation between nearby vertices' coverage (which a real graph will
+    have) can only reduce the true joint entropy below this sum.
+
+    High values: seeds disagree about most vertices (~50/50 splits) --
+    diverse, non-overlapping neighborhoods. Low values: most vertices are
+    unanimous (touched by all seeds or none) -- overlapping, redundant seeds.
+    """
+
+    seeds = list(seeds)
+    s = len(seeds)
+    seed_set = set(seeds)
+
+    counts = np.zeros(n)
+
+    for seed in seeds:
+        for neighbor in G.neighbors(seed):
+            counts[neighbor] += 1
+
+    non_seed_mask = np.ones(n, dtype=bool)
+    non_seed_mask[seeds] = False
+    p = counts[non_seed_mask] / s
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        entropy = -p * np.log2(p) - (1 - p) * np.log2(1 - p)
+    entropy = np.nan_to_num(entropy, nan=0.0)
+
+    return {
+        "seed_coverage_entropy": float(entropy.sum()),
     }

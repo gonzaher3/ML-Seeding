@@ -17,7 +17,7 @@ EDGE_PROBABILITY = .06
 ER_RHO = .6
 
 # Inhomogeneous ER Constants
-N_IER_NODES = 600
+N_IER_NODES = 400
 IER_RHO = .6
 
 #Power Law Constants
