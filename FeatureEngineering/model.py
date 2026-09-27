@@ -27,6 +27,9 @@ from sklearn.model_selection import (
     train_test_split,
     KFold,
     StratifiedKFold,
+    GroupKFold,
+    StratifiedGroupKFold,
+    GroupShuffleSplit,
     cross_validate,
 )
 from sklearn.inspection import permutation_importance
@@ -118,11 +121,17 @@ def train_model(
     target_column=DEFAULT_TARGET,
     test_size=0.2,
     random_state=DEFAULT_RANDOM_STATE,
+    group_column=None,
 ):
     """
     Fit ``estimator`` (any sklearn regressor/classifier or Pipeline; default
     RandomForest regressor) on an 80/20 split of ``df`` and report holdout
     metrics + feature importance.
+
+    ``group_column`` (e.g. "graph_id" for the grouped dataset): dropped from
+    the features and used to split by group (GroupShuffleSplit) so every row
+    of a given graph lands entirely in train or entirely in test. The split is
+    not stratified in this mode. Default None keeps the row-level split.
 
     For a classifier (e.g. FeatureEngineering.models.RandomForest
     .make_random_forest_classifier trained on a make_classification_labels
@@ -139,16 +148,22 @@ def train_model(
     feature_importance : pandas.Series (see compute_feature_importance)
     predictions        : np.ndarray -- predictions on the holdout split
     """
-    X = df.drop(columns=[target_column])
+    X = df.drop(columns=[c for c in (target_column, group_column) if c is not None])
     y = df[target_column]
 
     resolved = _resolve_estimator(estimator, random_state)
     is_clf = is_classifier(resolved)
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, random_state=random_state,
-        stratify=y if is_clf else None,
-    )
+    if group_column is not None:
+        splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
+        train_idx, test_idx = next(splitter.split(X, y, df[group_column]))
+        X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+        y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+    else:
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=test_size, random_state=random_state,
+            stratify=y if is_clf else None,
+        )
 
     model = clone(resolved)
     model.fit(X_train, y_train)
@@ -187,9 +202,15 @@ def cross_validate_model(
     n_splits=5,
     random_state=DEFAULT_RANDOM_STATE,
     return_train_score=True,
+    group_column=None,
 ):
     """
     K-fold cross-validation of ``estimator`` (default RandomForest regressor).
+
+    ``group_column`` (e.g. "graph_id" for the grouped dataset): dropped from
+    the features and folds are split by group (GroupKFold for regression,
+    StratifiedGroupKFold for classification) so no graph spans train and test.
+    Default None keeps the row-level KFold / StratifiedKFold.
 
     A single 80/20 split (train_model) gives one R^2 that swings noticeably with
     the split on a dataset this size; k-fold refits on ``n_splits`` folds and
@@ -214,23 +235,31 @@ def cross_validate_model(
                          train_accuracy_mean (NaN if return_train_score=False)
         both:           n_splits, n_rows
     """
-    X = df.drop(columns=[target_column])
+    X = df.drop(columns=[c for c in (target_column, group_column) if c is not None])
     y = df[target_column]
+    groups = df[group_column] if group_column is not None else None
 
     resolved = _resolve_estimator(estimator, random_state)
     is_clf = is_classifier(resolved)
 
     if is_clf:
-        splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+        if groups is not None:
+            splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+        else:
+            splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
         scoring = ["accuracy", "f1", "roc_auc"]
     else:
-        splitter = KFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+        if groups is not None:
+            splitter = GroupKFold(n_splits=n_splits)
+        else:
+            splitter = KFold(n_splits=n_splits, shuffle=True, random_state=random_state)
         scoring = ["r2", "neg_mean_squared_error"]
 
     scores = cross_validate(
         resolved,
         X,
         y,
+        groups=groups,
         cv=splitter,
         scoring=scoring,
         return_train_score=return_train_score,
