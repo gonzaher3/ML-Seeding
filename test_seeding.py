@@ -10,18 +10,9 @@ from utils.Plotting import *
 from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
-from FeatureEngineering.dataset_cache import (
-    build_training_dataset,
-    load_training_dataset,
-    build_grouped_training_dataset,
-    load_grouped_training_dataset,
-)
+from FeatureEngineering.dataset_cache import build_grouped_training_dataset
 from FeatureEngineering.model import train_model, cross_validate_model, make_classification_labels
-from FeatureEngineering.ranking_eval import (
-    evaluate_pretrained,
-    evaluate_ranking,
-    cross_validate_ranking,
-)
+from FeatureEngineering.ranking_eval import cross_validate_ranking
 from FeatureEngineering.models.RandomForest import make_random_forest, make_random_forest_classifier
 from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
 from FeatureEngineering.models.Ridge import make_ridge
@@ -276,67 +267,24 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
     )
 
 
-def run_grouped_ranking_experiment(single_row_model, estimator=None, label_column=None):
+def run_grouped_ranking_experiment(df, estimator=None, label_column=None):
     """
-    The graph-grouped ranking experiment: M distinct graphs x K random seed
-    sets each (FeatureEngineering.data.generate_grouped_feature_dataset),
-    evaluated by whether a model picks the best-performing seed set on a
-    given graph -- not by regression R^2 across independent trials.
+    The graph-grouped ranking experiment: on a grouped dataset (M distinct
+    graphs x K seed sets each, see
+    FeatureEngineering.data.generate_grouped_feature_dataset), does a model
+    pick the best-performing seed set on a given graph?
 
-    Runs two comparisons, both reported with the same metrics/baselines:
-      1. `single_row_model` (already trained on the independent-trial n=9
-         dataset, no retraining here) applied to every graph in this new
-         dataset -- none of which it has seen before.
-      2. A model trained fresh on part of THIS dataset, split by graph_id
-         (GroupShuffleSplit/GroupKFold -- never by row, see
-         FeatureEngineering/ranking_eval.py's module docstring).
+    Graph-level 5-fold CV (FeatureEngineering.ranking_eval.cross_validate_ranking):
+    each fold trains a fresh `estimator` on 4/5 of the graphs and ranks the
+    seed sets of the held-out 1/5, split by graph_id so no graph is on both
+    sides. Every graph is scored exactly once. Reports top1 accuracy and
+    regret (mean +/- std across folds) against chance / random-pick baselines.
 
-    label_column: pass "match_success" (or whatever label column TASK ==
-    "classification" was trained with below) to rank via predict_proba and
-    fit fresh models on the success/fail label instead of match_ratio -- see
-    FeatureEngineering/ranking_eval.py's evaluate_ranking docstring.
+    label_column: pass "match_success" to fit on the success/fail label and
+    rank by predict_proba (classification); None fits on match_ratio. Ranking
+    is always scored against real match_ratio -- see ranking_eval.py.
     """
-    GRAPH_GEN_FUNCS = [gen_ER_graphs]
-    SEEDING_FUNCS = [random_seeds]
-    ALGORITHMS = [graph_match_percolation]
-    TRAINING_SEED_NUMS = [9]
-    N_GRAPHS = 1000
-    K_SEED_SETS = 20
-
-    # df = build_grouped_training_dataset(
-    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
-    #     seeding_funcs=SEEDING_FUNCS,
-    #     seed_nums=TRAINING_SEED_NUMS,
-    #     algorithms=ALGORITHMS,
-    #     n_graphs=N_GRAPHS,
-    #     k_seed_sets=K_SEED_SETS,
-    #     overwrite=False,
-    # )
-
-    df = load_grouped_training_dataset(
-        graph_gen_funcs=GRAPH_GEN_FUNCS,
-        seeding_funcs=SEEDING_FUNCS,
-        seed_nums=TRAINING_SEED_NUMS,
-        algorithms=ALGORITHMS,
-        n_graphs=N_GRAPHS,
-        k_seed_sets=K_SEED_SETS,
-    )
-
-    print(
-        "\n1. Already-trained single-row model, zero retraining "
-        f"(n={len(df)} rows, {df['graph_id'].nunique()} unseen graphs):"
-    )
-    pretrained_metrics = evaluate_pretrained(single_row_model, df, label_column=label_column)
-    print(
-        f"   top1_accuracy = {pretrained_metrics['top1_accuracy']:.3f}"
-        f"  (chance = {pretrained_metrics['chance_top1']:.3f})"
-    )
-    print(
-        f"   mean_regret   = {pretrained_metrics['mean_regret']:.4f}"
-        f"  (random pick = {pretrained_metrics['mean_random_regret']:.4f})"
-    )
-
-    print("\n2. Freshly trained model, graph-level 5-fold CV:")
+    print(f"\nGrouped ranking, graph-level 5-fold CV ({df['graph_id'].nunique()} graphs):")
     cv_metrics = cross_validate_ranking(df, estimator, label_column=label_column, n_splits=5)
     print(
         f"   top1_accuracy = {cv_metrics['top1_accuracy_mean']:.3f} "
@@ -349,18 +297,6 @@ def run_grouped_ranking_experiment(single_row_model, estimator=None, label_colum
         f"  (random pick = {cv_metrics['mean_random_regret']:.4f})"
     )
 
-    print("\n3. Freshly trained model, single graph-level holdout split:")
-    _, holdout_metrics, importance = evaluate_ranking(df, estimator, label_column=label_column)
-    print(
-        f"   top1_accuracy = {holdout_metrics['top1_accuracy']:.3f}"
-        f"  (chance = {holdout_metrics['chance_top1']:.3f})"
-    )
-    print(
-        f"   mean_regret   = {holdout_metrics['mean_regret']:.4f}"
-        f"  (random pick = {holdout_metrics['mean_random_regret']:.4f})"
-    )
-    print(importance.head(10))
-
 
 if __name__ == "__main__":
 
@@ -372,7 +308,8 @@ if __name__ == "__main__":
     GRAPH_GEN_FUNCS = [gen_ER_graphs]
     SEEDING_FUNCS = [random_seeds]
     ALGORITHMS = [graph_match_percolation]
-    N_TRIALS_PER_ROW = 8000
+    N_GRAPHS = 1000
+    K_SEED_SETS = 20
 
     # Trained/evaluated at a single seed count instead of sweeping SEED_COUNTS,
     # so num_seeds can be dropped as a feature (see analyze_seed_count_distributions
@@ -383,40 +320,21 @@ if __name__ == "__main__":
     # match_ratio is most bimodal there.
     TRAINING_SEED_NUMS = [9]
 
-    # 1. First run (and after any change to the parameters above or to the ER
-    #    constants in config.py): generate one feature dataset per generator,
-    #    cache it to data/feature_cache/, and return it. Reuses any cache file
-    #    whose parameters already match; overwrite=True forces regeneration.
-    # df = build_training_dataset(
-    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
-    #     seeding_funcs=SEEDING_FUNCS,
-    #     seed_nums=TRAINING_SEED_NUMS,
-    #     algorithms=ALGORITHMS,
-    #     n_trials=N_TRIALS_PER_ROW,
-    #     overwrite=False,
-    # )
-
-    # 1b. Every run after the cache exists: load the cached rows instead of
-    #     regenerating them. Raises if no cache file matches these parameters.
-    # df = load_training_dataset(
-    #     graph_gen_funcs=GRAPH_GEN_FUNCS,
-    #     seeding_funcs=SEEDING_FUNCS,
-    #     seed_nums=TRAINING_SEED_NUMS,
-    #     algorithms=ALGORITHMS,
-    #     n_trials=N_TRIALS_PER_ROW,
-    # )
-
-    # Grouped dataset: 1000 distinct graphs x 20 random seed sets each (20000
-    # rows, has a graph_id column). Same parameters as the one hardcoded in
-    # run_grouped_ranking_experiment. Training/CV below split by graph_id
-    # (GROUP_COLUMN) so no graph appears in both train and test.
-    df = load_grouped_training_dataset(
+    # 1. Grouped dataset: N_GRAPHS distinct graphs x K_SEED_SETS random seed
+    #    sets each (has a graph_id column). Loads the cache from
+    #    data/feature_cache/ when one matches these parameters and the current
+    #    FEATURE_SCHEMA_VERSION; otherwise generates it (N_GRAPHS * K_SEED_SETS
+    #    matcher runs -- slow) and caches it. overwrite=True forces
+    #    regeneration. Training/CV below split by graph_id (GROUP_COLUMN) so no
+    #    graph appears in both train and test.
+    df = build_grouped_training_dataset(
         graph_gen_funcs=GRAPH_GEN_FUNCS,
         seeding_funcs=SEEDING_FUNCS,
         seed_nums=TRAINING_SEED_NUMS,
         algorithms=ALGORITHMS,
-        n_graphs=1000,
-        k_seed_sets=20,
+        n_graphs=N_GRAPHS,
+        k_seed_sets=K_SEED_SETS,
+        overwrite=False,
     )
     GROUP_COLUMN = "graph_id"
 
@@ -560,6 +478,12 @@ if __name__ == "__main__":
             f"   precision = {metrics['precision']:.4f}   recall = {metrics['recall']:.4f}"
             + (f"   ROC-AUC = {metrics['roc_auc']:.4f}" if "roc_auc" in metrics else "")
         )
+        print("Holdout confusion matrix:")
+        print(pd.DataFrame(
+            metrics["confusion_matrix"],
+            index=["actual fail", "actual success"],
+            columns=["pred fail", "pred success"],
+        ))
     else:
         print(
             f"\nHoldout R^2 = {metrics['r2']:.4f}   RMSE = {metrics['rmse']:.4f}"
@@ -567,26 +491,22 @@ if __name__ == "__main__":
         )
     print(importance.head(10))
 
-    # Second experiment, coexisting with the one above: instead of scoring
-    # regression accuracy across independent trials, generate M distinct
-    # graphs x K random seed sets each and score whether the model ranks the
-    # best seed set correctly ON a graph. Uses `model` (trained just above)
-    # as-is -- see run_grouped_ranking_experiment's docstring.
-    # NOTE: run_grouped_ranking_experiment has its own hardcoded
-    # GRAPH_GEN_FUNCS=[gen_ER_graphs] / TRAINING_SEED_NUMS=[9] (currently
-    # 1000 graphs x 20 seed sets, feature schema v5) -- matches the
-    # GRAPH_GEN_FUNCS/TRAINING_SEED_NUMS above, so `single_row_model` was
-    # trained on the same graph type/seed count this evaluates against.
-    EXPERIMENT = "grouped_ranking"  # "single_row" (above) or "grouped_ranking" (below)
-    if EXPERIMENT == "grouped_ranking":
+    # 4. Ranking evaluation: on each graph, does the model pick the best of
+    #    its K_SEED_SETS seed sets? Graph-level 5-fold CV with fresh models --
+    #    see run_grouped_ranking_experiment.
+    RUN_RANKING_EVAL = True
+    if RUN_RANKING_EVAL:
         label_column = "match_success" if TASK == "classification" else None
-        run_grouped_ranking_experiment(model, ESTIMATOR, label_column=label_column)
-        raise SystemExit
+        run_grouped_ranking_experiment(df, ESTIMATOR, label_column=label_column)
 
-    # res = compare_seeding(
-    #     gen_ER_graphs,
-    #     [random_seeds, rf_random_seeds],
-    #     graph_match_percolation,
-    #     model=model,
-    # )
-    # plot_results(res)
+    # 5. Seeding comparison: live trials of random_seeds vs the model-guided
+    #    rf_random_seeds (using `model` from step 3) across SEED_COUNTS, plotted.
+    RUN_SEEDING_COMPARISON = False
+    if RUN_SEEDING_COMPARISON:
+        res = compare_seeding(
+            gen_ER_graphs,
+            [random_seeds, rf_random_seeds],
+            graph_match_percolation,
+            model=model,
+        )
+        plot_results(res)

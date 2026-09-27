@@ -98,7 +98,8 @@ Every experiment is a loop over trials, each trial:
 
 | File | Role |
 |---|---|
-| `test_seeding.py` | Top-level driver. `__main__` = load cached training data -> `cross_validate_model` -> `train_model` -> `compare_seeding([random_seeds, rf_random_seeds], model=model)` -> plot; `ESTIMATOR` at the top picks the model type. Also defines `compare_seeding`, `compare_algorithms`, `*_sequential` variants (all take `model=`), `seed_quality_experiment`. |
+| `test_seeding.py` | Top-level driver. `__main__` = build/load the cached grouped dataset (`N_GRAPHS` x `K_SEED_SETS`, `build_grouped_training_dataset`) -> `cross_validate_model` -> `train_model` -> `run_grouped_ranking_experiment` (graph-level 5-fold ranking CV, `RUN_RANKING_EVAL`) -> optional `compare_seeding([random_seeds, rf_random_seeds], model=model)` + plot (`RUN_SEEDING_COMPARISON`). `TASK` picks regression vs classification; `ESTIMATOR` picks the model type. Also defines `compare_seeding`, `compare_algorithms`, `*_sequential` variants (all take `model=`), `seed_quality_experiment`. |
+| `FeatureEngineering/ranking_eval.py` | Within-graph ranking metrics (top1 accuracy, regret vs random pick): `cross_validate_ranking` (used by `__main__`), plus `evaluate_ranking` / `evaluate_pretrained`. Always splits by `graph_id`. |
 | `Experiments.py` | `build_jobs` (cartesian product of graph gen x seeding x seed count x algorithm x trials; stamps each job with an `index` and a deterministic `seed`) + `run_parallel` (the one shared `Pool(N_PROCS)` driver; tasks return `(index, result)`; a `Pool` initializer broadcasts the model to every worker once) + `run_experiments` (groups scores by name). `set_shared_model` / `get_worker_model` hold one model per process. |
 | `config.py` | All constants: graph sizes, edge probs, correlations `rho`, `TRIALS_PER_SEED_NUMBER = 25`, `SEED_COUNTS = [3..15]`, `N_PROCS = min(8, os.cpu_count())`, `BASE_SEED = 1234`. |
 | `utils/Graphs.py` | Correlated graph-pair generators. |
@@ -118,10 +119,11 @@ pip install -r requirements.txt        # needs numpy, scikit-learn, networkx, gr
 python test_seeding.py                 # edit the __main__ block first to select an experiment
 ```
 
-Runs trials across `Pool(N_PROCS)` and shows a matplotlib plot. The RF model is
-trained in-memory at the start of `__main__` and broadcast to the workers; no
-files are read or written. Heavy run: 6500 training trials + comparison trials,
-all through the percolation matcher on 600-node graphs.
+Runs trials across `Pool(N_PROCS)`. The model is trained in-memory in
+`__main__` and broadcast to the workers; only the feature dataset is cached
+(`data/feature_cache/`), never the model. Heavy run: on a cache miss (e.g.
+after a `FEATURE_SCHEMA_VERSION` bump) the grouped dataset is regenerated --
+1000 graphs x 20 seed sets = 20000 percolation-matcher runs.
 
 **Use the `ML-Seeding` conda environment, not the bare `python` on PATH.** This
 machine has multiple Pythons; the bare `python`/`python.exe` on PATH resolves to

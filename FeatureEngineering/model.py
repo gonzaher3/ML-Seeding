@@ -22,6 +22,7 @@ from sklearn.metrics import (
     recall_score,
     f1_score,
     roc_auc_score,
+    confusion_matrix,
 )
 from sklearn.model_selection import (
     train_test_split,
@@ -144,7 +145,9 @@ def train_model(
     model              : the fitted estimator
     metrics            : dict -- regression: r2, mse, rmse, mae
                                   classification: accuracy, precision, recall,
-                                  f1, (roc_auc)
+                                  f1, confusion_matrix (2x2 ndarray, rows =
+                                  actual fail/success, cols = predicted),
+                                  (roc_auc)
     feature_importance : pandas.Series (see compute_feature_importance)
     predictions        : np.ndarray -- predictions on the holdout split
     """
@@ -176,6 +179,9 @@ def train_model(
             "precision": precision_score(y_test, predictions, zero_division=0),
             "recall": recall_score(y_test, predictions, zero_division=0),
             "f1": f1_score(y_test, predictions, zero_division=0),
+            # Rows = actual (0 fail, 1 success), columns = predicted; fixed
+            # label order so the layout is stable even if a class is missing.
+            "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]),
         }
         if hasattr(model, "predict_proba"):
             metrics["roc_auc"] = roc_auc_score(y_test, model.predict_proba(X_test)[:, 1])

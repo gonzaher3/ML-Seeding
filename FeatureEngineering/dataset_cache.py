@@ -51,6 +51,7 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "feature_c
 # back to hashing every UPPERCASE config constant except the denylist below.
 _GRAPH_PARAM_KEYS = {
     "gen_ER_graphs": ["N_ER_NODES", "EDGE_PROBABILITY", "ER_RHO"],
+    "gen_IER_graphs": ["N_IER_NODES", "IER_RHO"],
     "gen_SBM_graphs": ["N_PER_BLOCK", "N_BLOCKS", "SBM_RHO", "BLOCK_PROBS"],
     "gen_correlated_powerlaw_graphs": ["N_PL_NODES", "ALPHA", "PL_RHO"],
     "gen_PAPER_graphs": ["N_PPR_NODES", "PPR_ALPHA", "PPR_EDGE_PROBABILITY", "PL_RHO"],

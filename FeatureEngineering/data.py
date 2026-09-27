@@ -20,7 +20,11 @@ from Experiments import build_jobs, run_parallel
 #       entropy of "fraction of seeds touching this vertex" -- a redundancy/
 #       diversity measure of the seed set's neighborhoods, under an
 #       independent-per-vertex approximation; see compute_seed_entropy_features)
-FEATURE_SCHEMA_VERSION = "5"
+#   6 : added seed-signature features (avg_seed_pair_jaccard,
+#       seed_signature_entropy, seed_signature_entropy_active) -- these see
+#       WHICH seeds touch each non-seed vertex, not just how many; see
+#       compute_seed_signature_features. seed_coverage_entropy is unchanged.
+FEATURE_SCHEMA_VERSION = "6"
 
 
 def generate_feature_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
@@ -342,6 +346,7 @@ def compute_single_graph_seed_features(G, seeds, clustering):
     features.update(compute_exposure_features(n, dist_to_nearest_seed))
     features.update(compute_seed_coverage_features(seeds, n, dist_to_nearest_seed))
     features.update(compute_seed_entropy_features(G, seeds, n))
+    features.update(compute_seed_signature_features(G, seeds, n))
 
     return features
 
@@ -541,16 +546,14 @@ def compute_seed_entropy_features(G, seeds, n):
     distinct from seed_exposure (which only asks "touched by >=1 seed",
     treating "touched by 1 of 8" and "touched by all 8" identically).
 
-    For each non-seed vertex t, p_t = (number of seeds adjacent to t) / len(seeds)
-    -- estimated directly from the seed set, since with only len(seeds) seeds
-    there's no way to reliably estimate a joint distribution over the full
-    2^(n-len(seeds))-sized space of possible coverage vectors (frequency-based
-    entropy over exact vectors would be degenerate: with this few seeds vs.
-    that many possible vectors, no two ever coincide by chance, so it would
-    trivially always read log2(len(seeds))). Instead this treats each vertex's
-    "is a given seed touching it" as its own independent yes/no question,
-    estimable from len(seeds) samples, and sums the per-vertex binary entropy
+    For each non-seed vertex t, p_t = (number of seeds adjacent to t) / len(seeds),
+    and this sums the per-vertex binary entropy
     H(p_t) = -p_t*log2(p_t) - (1-p_t)*log2(1-p_t) over all non-seed vertices.
+
+    Limitation: p_t only counts HOW MANY seeds touch t, never WHICH ones, so
+    "every vertex touches seeds {A,B}" and "every vertex touches a different
+    pair" score identically. compute_seed_signature_features covers that
+    (entropy over which-seed signatures, with non-seed vertices as samples).
 
     This is the entropy of the maximum-entropy (independent-coordinates)
     distribution consistent with the observed per-vertex rates -- an upper
@@ -584,3 +587,78 @@ def compute_seed_entropy_features(G, seeds, n):
     return {
         "seed_coverage_entropy": float(entropy.sum()),
     }
+
+
+def compute_seed_signature_features(G, seeds, n):
+    """
+    Features built on each non-seed vertex's signature: the set of seeds it
+    is adjacent to. Unlike seed_coverage_entropy, these see WHICH seeds touch
+    a vertex, not just how many. Two vertices with the same signature look
+    identical from the seeds' point of view, so the matcher can't tell them
+    apart in its first round.
+
+    avg_seed_pair_jaccard: mean over seed pairs of the Jaccard overlap of
+    their (non-seed) neighborhoods. High = redundant seeds covering the same
+    vertices. A pair with an empty union counts as 0.
+
+    seed_signature_entropy: Shannon entropy (bits) of the signature-group
+    sizes over all non-seed vertices -- how much a vertex's signature narrows
+    down which vertex it is. All identical -> 0; all distinct -> log2(n - s).
+
+    seed_signature_entropy_active: the same, restricted to vertices touching
+    >= 2 seeds (the percolation matcher's r=2 commit threshold), so the large
+    "no seed" / "one seed" groups -- which the matcher can't act on in round
+    one -- don't dominate. 0 if no vertex qualifies.
+    """
+
+    seeds = list(seeds)
+    s = len(seeds)
+    seed_set = set(seeds)
+
+    neighborhoods = [
+        set(G.neighbors(seed)) - seed_set
+        for seed in seeds
+    ]
+
+    jaccards = []
+
+    for i in range(s):
+        for j in range(i + 1, s):
+            union = neighborhoods[i] | neighborhoods[j]
+            jaccards.append(
+                len(neighborhoods[i] & neighborhoods[j]) / len(union)
+                if union else 0.0
+            )
+
+    # Non-seed x seed 0/1 matrix; row t is t's signature.
+    signatures = np.zeros((n, s), dtype=np.uint8)
+
+    for j, neighborhood in enumerate(neighborhoods):
+        signatures[list(neighborhood), j] = 1
+
+    non_seed_mask = np.ones(n, dtype=bool)
+    non_seed_mask[seeds] = False
+    signatures = signatures[non_seed_mask]
+
+    active = signatures[signatures.sum(axis=1) >= 2]
+
+    return {
+        "avg_seed_pair_jaccard": float(np.mean(jaccards)) if jaccards else 0.0,
+        "seed_signature_entropy": signature_entropy(signatures),
+        "seed_signature_entropy_active": signature_entropy(active),
+    }
+
+
+def signature_entropy(signatures):
+    """
+    Shannon entropy (bits) of the distribution of distinct rows in a 0/1
+    signature matrix. 0 for an empty matrix.
+    """
+
+    if len(signatures) == 0:
+        return 0.0
+
+    _, counts = np.unique(signatures, axis=0, return_counts=True)
+    p = counts / counts.sum()
+
+    return float((p * np.log2(1 / p)).sum())

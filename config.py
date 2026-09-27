@@ -57,5 +57,5 @@ RF_MODEL = None
 # (test_seeding.py TRAINING_SEED_NUMS); rows with match_ratio >= SUCCESS_THRESHOLD
 # are labeled success, <= FAIL_THRESHOLD are labeled fail, and rows strictly
 # between the two (ambiguous) are dropped when training a classifier.
-SUCCESS_THRESHOLD = 0.8
-FAIL_THRESHOLD = 0.2
+SUCCESS_THRESHOLD = 0.9
+FAIL_THRESHOLD = 0.1
