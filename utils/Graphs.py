@@ -114,7 +114,7 @@ def gen_correlated_powerlaw_graphs(n=N_PL_NODES, alpha=ALPHA, rho=PL_RHO, direct
     
     return G1, G2_shuffled, optimal_permutation
 
-def gen_PAPER_graphs(n=N_PPR_NODES, alpha=PPR_ALPHA, p=PPR_EDGE_PROBABILITY, rho=PL_RHO, directed=False, loops=False):
+def gen_PAPER_graphs(n=N_PPR_NODES, alpha=PPR_ALPHA, p=PPR_EDGE_PROBABILITY, rho=PPR_RHO, directed=False, loops=False):
     """
     Generates a pair of correlated power-law graphs with a specified correlation rho.
     """

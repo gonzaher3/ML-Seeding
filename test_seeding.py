@@ -305,7 +305,8 @@ if __name__ == "__main__":
     # add generators to GRAPH_GEN_FUNCS -- each is cached in its own file, so
     # the ones already generated are not recomputed.
     # ------------------------------------------------------------------
-    GRAPH_GEN_FUNCS = [gen_ER_graphs]
+    # GRAPH_GEN_FUNCS = [gen_ER_graphs]
+    GRAPH_GEN_FUNCS = [gen_PAPER_graphs]
     SEEDING_FUNCS = [random_seeds]
     ALGORITHMS = [graph_match_percolation]
     N_GRAPHS = 1000
@@ -317,7 +318,12 @@ if __name__ == "__main__":
     # percolation matcher's critical transition point for gen_ER_graphs (8 is the
     # equivalent for gen_IER_graphs -- see RUN_SEED_COUNT_SWEEP below / outputs/
     # labelled_outputs/graph_match_ratio_and_seed_count_distributions/IER/).
-    # match_ratio is most bimodal there.
+    # match_ratio is most bimodal there. gen_PAPER_graphs (default params) has
+    # no bimodal transition, so 9 is chosen for a different reason: over seed
+    # counts 9-15, seed choice explains the largest share of match_ratio
+    # variance within a graph (~70% at 9, ~50% at 15) and the best-of-20 seed
+    # set beats a random pick by the most (~0.16 at 9-10, ~0.13 at 15) -- the
+    # most for the ranking evaluator to find. 9 over 10 (tied) to match ER.
     TRAINING_SEED_NUMS = [9]
 
     # 1. Grouped dataset: N_GRAPHS distinct graphs x K_SEED_SETS random seed
@@ -419,7 +425,9 @@ if __name__ == "__main__":
     # classification (match_ratio is heavily bimodal near the percolation
     # critical seed count -- see SUCCESS_THRESHOLD / FAIL_THRESHOLD in
     # config.py). Flip this one line to switch; everything below adapts.
-    TASK = "classification"  # "regression" or "classification"
+    # gen_PAPER_graphs needs "regression": at 9 seeds its match_ratio stays
+    # ~0.1-0.45, so the 0.9 / 0.1 thresholds leave almost no success rows.
+    TASK = "regression"  # "regression" or "classification"
 
     if TASK == "classification":
         ESTIMATOR = make_random_forest_classifier()
