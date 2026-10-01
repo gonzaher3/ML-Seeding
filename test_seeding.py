@@ -306,7 +306,8 @@ if __name__ == "__main__":
     # the ones already generated are not recomputed.
     # ------------------------------------------------------------------
     # GRAPH_GEN_FUNCS = [gen_ER_graphs]
-    GRAPH_GEN_FUNCS = [gen_PAPER_graphs]
+    # GRAPH_GEN_FUNCS = [gen_PAPER_graphs]
+    GRAPH_GEN_FUNCS = [IERGraphs(beta_b=100)]
     SEEDING_FUNCS = [random_seeds]
     ALGORITHMS = [graph_match_percolation]
     N_GRAPHS = 1000
@@ -324,7 +325,12 @@ if __name__ == "__main__":
     # variance within a graph (~70% at 9, ~50% at 15) and the best-of-20 seed
     # set beats a random pick by the most (~0.16 at 9-10, ~0.13 at 15) -- the
     # most for the ranking evaluator to find. 9 over 10 (tied) to match ER.
-    TRAINING_SEED_NUMS = [9]
+    # IERGraphs(beta_b=...) sweep: the tested seed count whose mean match_ratio
+    # is closest to 0.5 (= the tipping point where one exists) -- beta_b
+    # 10:8, 20:10, 30:13, 40:14, 60:22, 100:50 (outputs/labelled_outputs/
+    # graph_match_ratio_and_seed_count_distributions/IER/beta_b*/).
+    # TRAINING_SEED_NUMS = [9]    # gen_ER_graphs / gen_PAPER_graphs
+    TRAINING_SEED_NUMS = [50]
 
     # 1. Grouped dataset: N_GRAPHS distinct graphs x K_SEED_SETS random seed
     #    sets each (has a graph_id column). Loads the cache from
@@ -343,6 +349,36 @@ if __name__ == "__main__":
         overwrite=False,
     )
     GROUP_COLUMN = "graph_id"
+
+    # Optional analysis: how much of match_ratio's variation is between graphs
+    # (which graph you drew) vs within graphs (which seed set you picked)?
+    # Loads the cached grouped datasets below (never generates), saves one
+    # "graphs as columns of seed-set dots" PNG per dataset, plus one bar chart
+    # of between/within shares for all of them (utils.Plotting.variance_shares),
+    # then stops. Each entry: (label, generator, seed count it was cached at).
+    RUN_VARIANCE_PLOTS = False
+    if RUN_VARIANCE_PLOTS:
+        from FeatureEngineering.dataset_cache import load_grouped_training_dataset
+        VARIANCE_DATASETS = [
+            ("IER beta_b=10", IERGraphs(beta_b=10), 8),
+            ("ER", gen_ER_graphs, 9),
+            ("IER beta_b=20", IERGraphs(beta_b=20), 10),
+            ("IER beta_b=30", IERGraphs(beta_b=30), 13),
+            ("IER beta_b=40", IERGraphs(beta_b=40), 14),
+            ("IER beta_b=60", IERGraphs(beta_b=60), 22),
+            ("PAPER", gen_PAPER_graphs, 9),
+            ("IER beta_b=100", IERGraphs(beta_b=100), 50),
+        ]
+        loaded = {
+            label: load_grouped_training_dataset(
+                [gen], SEEDING_FUNCS, [n_seeds], ALGORITHMS, N_GRAPHS, K_SEED_SETS
+            )
+            for label, gen, n_seeds in VARIANCE_DATASETS
+        }
+        for label, data in loaded.items():
+            plot_graphs_as_columns(data, label)
+        plot_variance_shares(list(loaded.items()))
+        raise SystemExit
 
     # Optional analysis: which k is best for a KNN match-ratio predictor?
     # Sweeps neighbour counts, plots CV R^2 / RMSE vs k, then stops.

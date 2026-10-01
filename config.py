@@ -19,6 +19,10 @@ ER_RHO = .6
 # Inhomogeneous ER Constants
 N_IER_NODES = 400
 IER_RHO = .6
+# Edge probabilities P_ij ~ Beta(IER_BETA_A, IER_BETA_B). Defaults for
+# gen_IER_graphs; sweep other values with utils.Graphs.IERGraphs.
+IER_BETA_A = 1
+IER_BETA_B = 10
 
 #Power Law Constants
 N_PL_NODES = 400

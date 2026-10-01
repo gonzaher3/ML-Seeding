@@ -451,3 +451,117 @@ def plot_match_ratio_heatmap_by_seed_count(
 
     plt.tight_layout()
     _save_and_close(f"match_ratio_heatmap{filename_infix}")
+
+# Colours for the variance plots: the first two slots of the default
+# categorical palette (colourblind-checked pair), plus primary / muted ink.
+_WITHIN_COLOR = "#2a78d6"   # seed-set (within-graph) variation
+_BETWEEN_COLOR = "#eb6834"  # graph-to-graph (between-graph) variation
+_INK = "#0b0b0b"
+_MUTED = "#898781"
+
+
+def variance_shares(df, group_col="graph_id", score_col="match_ratio"):
+    """
+    Splits score_col's variance on a grouped dataset (every graph has the
+    same number k of seed sets) into a between-graph and a within-graph share.
+
+    One-way random-effects (variance components) estimate:
+        within  = mean over graphs of each graph's sample variance (ddof=1)
+        between = variance of the graph means (ddof=1) - within / k
+    The "- within / k" removes the jitter each graph mean picks up from
+    averaging only k noisy values; without it the between share is inflated.
+
+    Returns (between_share, within_share), summing to 1.
+    """
+    grouped = df.groupby(group_col)[score_col]
+    k = grouped.size().iloc[0]
+
+    within = grouped.var(ddof=1).mean()
+    between = max(grouped.mean().var(ddof=1) - within / k, 0.0)
+
+    total = between + within
+    return between / total, within / total
+
+
+def plot_graphs_as_columns(df, label, n_graphs=30, group_col="graph_id",
+                           score_col="match_ratio", random_state=0):
+    """
+    One plot (its own PNG) for one grouped dataset: n_graphs randomly chosen
+    graphs are the columns (sorted by their average score); every dot is one
+    seed set's score on that graph and the black tick is the graph's average.
+    Tall columns at a flat height = variation is mostly between seed sets on
+    the same graph; short columns whose averages climb left to right =
+    variation is mostly between graphs. The title gives the within-graph
+    share from variance_shares().
+
+    The y-axis fits the data (not fixed to [0, 1]), since the point is the
+    within-vs-between proportion. Note: with few seed sets per graph the
+    sorted averages form a rising staircase even with no real graph-to-graph
+    difference (sorting noisy means); variance_shares() corrects for that,
+    the picture does not.
+    """
+    rng = np.random.default_rng(random_state)
+    graph_ids = df[group_col].unique()
+    chosen = rng.choice(graph_ids, size=min(n_graphs, len(graph_ids)), replace=False)
+    sub = df[df[group_col].isin(chosen)]
+    order = sub.groupby(group_col)[score_col].mean().sort_values().index
+
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+
+    for x, gid in enumerate(order):
+        scores = sub.loc[sub[group_col] == gid, score_col].to_numpy()
+        jitter = rng.uniform(-0.18, 0.18, size=len(scores))
+        ax.scatter(x + jitter, scores, s=14, color=_WITHIN_COLOR, alpha=0.55, linewidths=0)
+        ax.hlines(scores.mean(), x - 0.35, x + 0.35, color=_INK, linewidth=2)
+
+    _, within = variance_shares(df, group_col, score_col)
+    ax.set_title(f"{label}\n{100 * within:.0f}% of the variation is within graphs", fontsize=11)
+    ax.set_xticks([])
+    ax.set_xlabel(f"{len(order)} graphs, sorted by their average (black tick)", color=_MUTED)
+    ax.set_ylabel("Match ratio (one dot = one seed set)")
+    ax.grid(axis="y", color="#e6e5e1", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+
+    fig.tight_layout()
+    _save_and_close(f"graphs_as_columns_{_sanitize(label)}")
+
+
+def plot_variance_shares(datasets, group_col="graph_id", score_col="match_ratio"):
+    """
+    One horizontal 100% bar per dataset, split into the between-graph and
+    within-graph shares of match-ratio variance (variance_shares()). Bars are
+    drawn top to bottom in the order given.
+
+    datasets : list of (label, DataFrame) pairs.
+    """
+    labels = [label for label, _ in datasets]
+    shares = [variance_shares(df, group_col, score_col) for _, df in datasets]
+    y = np.arange(len(datasets))[::-1]
+
+    fig, ax = plt.subplots(figsize=(8, 0.55 * len(datasets) + 1.4))
+    for yi, (between, within) in zip(y, shares):
+        ax.barh(yi, within, color=_WITHIN_COLOR, height=0.62, edgecolor="white", linewidth=2)
+        ax.barh(yi, between, left=within, color=_BETWEEN_COLOR, height=0.62, edgecolor="white", linewidth=2)
+        ax.text(0.015, yi, f"{100 * within:.0f}%", va="center", ha="left", color="white", fontsize=9)
+        if between >= 0.06:
+            ax.text(0.985, yi, f"{100 * between:.0f}%", va="center", ha="right", color="white", fontsize=9)
+
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels)
+    ax.set_xlim(0, 1)
+    ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
+    ax.set_xticklabels(["0%", "25%", "50%", "75%", "100%"])
+    ax.set_xlabel("Share of match-ratio variance", color=_MUTED)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+    ax.legend(
+        handles=[plt.Rectangle((0, 0), 1, 1, color=_WITHIN_COLOR),
+                 plt.Rectangle((0, 0), 1, 1, color=_BETWEEN_COLOR)],
+        labels=["Within graphs (which seed set)", "Between graphs (which graph)"],
+        loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False,
+    )
+    fig.tight_layout()
+    _save_and_close("variance_shares_" + "_".join(_sanitize(l) for l in labels))

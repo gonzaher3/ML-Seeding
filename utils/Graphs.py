@@ -25,7 +25,7 @@ def gen_ER_graphs(n=N_ER_NODES, p=EDGE_PROBABILITY, rho=ER_RHO, directed=False, 
     
     return G1, G2_shuffled, optimal_permutation
 
-def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, beta_a=1, beta_b=10, directed=False, loops=False):
+def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, beta_a=IER_BETA_A, beta_b=IER_BETA_B, directed=False, loops=False):
     """
     Generates a pair of correlated inhomogeneous Erdős-Rényi graphs (G1, G2).
     Each edge probability P_ij ~ Beta(beta_a, beta_b) i.i.d. (independent of
@@ -53,6 +53,30 @@ def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, beta_a=1, beta_b=10, directed=Fal
     optimal_permutation = np.argsort(shuffle_perm)
 
     return G1, G2_shuffled, optimal_permutation
+
+
+class IERGraphs:
+    """
+    gen_IER_graphs with its Beta parameters fixed, for sweeping beta without
+    editing config.py. A callable class (not a lambda / closure) so it pickles
+    into the worker pool with its parameters -- workers re-import config.py,
+    so a runtime change to config.IER_BETA_B would never reach them.
+
+    Named e.g. "gen_IER_graphs_a1_b40" (results/caches are keyed by
+    __name__); base_name + graph_params let FeatureEngineering.dataset_cache
+    fingerprint the actual beta values.
+    """
+
+    base_name = "gen_IER_graphs"
+
+    def __init__(self, beta_a=IER_BETA_A, beta_b=IER_BETA_B):
+        self.beta_a = beta_a
+        self.beta_b = beta_b
+        self.__name__ = f"gen_IER_graphs_a{beta_a:g}_b{beta_b:g}"
+        self.graph_params = {"IER_BETA_A": beta_a, "IER_BETA_B": beta_b}
+
+    def __call__(self):
+        return gen_IER_graphs(beta_a=self.beta_a, beta_b=self.beta_b)
 
 def gen_SBM_graphs(directed=False, loops=False, n_per_block=N_PER_BLOCK, n_blocks=N_BLOCKS, rho=SBM_RHO, block_probs=BLOCK_PROBS):
     """

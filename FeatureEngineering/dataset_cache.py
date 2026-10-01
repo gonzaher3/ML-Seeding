@@ -51,7 +51,7 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "feature_c
 # back to hashing every UPPERCASE config constant except the denylist below.
 _GRAPH_PARAM_KEYS = {
     "gen_ER_graphs": ["N_ER_NODES", "EDGE_PROBABILITY", "ER_RHO"],
-    "gen_IER_graphs": ["N_IER_NODES", "IER_RHO"],
+    "gen_IER_graphs": ["N_IER_NODES", "IER_RHO", "IER_BETA_A", "IER_BETA_B"],
     "gen_SBM_graphs": ["N_PER_BLOCK", "N_BLOCKS", "SBM_RHO", "BLOCK_PROBS"],
     "gen_correlated_powerlaw_graphs": ["N_PL_NODES", "ALPHA", "PL_RHO"],
     "gen_PAPER_graphs": ["N_PPR_NODES", "PPR_ALPHA", "PPR_EDGE_PROBABILITY", "PPR_RHO"],
@@ -74,9 +74,16 @@ def _to_jsonable(value):
     return value
 
 
-def _graph_params(graph_gen_func_name):
-    """The config constants that define this generator's graphs."""
-    keys = _GRAPH_PARAM_KEYS.get(graph_gen_func_name)
+def _graph_params(graph_gen_func):
+    """
+    The config constants that define this generator's graphs. A parameterised
+    generator (e.g. utils.Graphs.IERGraphs) is looked up by its base_name and
+    its own graph_params override the config defaults, so each parameter
+    setting gets its own fingerprint.
+    """
+    keys = _GRAPH_PARAM_KEYS.get(
+        getattr(graph_gen_func, "base_name", graph_gen_func.__name__)
+    )
 
     if keys is None:
         keys = [
@@ -86,7 +93,12 @@ def _graph_params(graph_gen_func_name):
             and name not in _FALLBACK_DENYLIST
         ]
 
-    return {key: _to_jsonable(getattr(config, key)) for key in sorted(keys)}
+    params = {key: _to_jsonable(getattr(config, key)) for key in sorted(keys)}
+    params.update({
+        key: _to_jsonable(value)
+        for key, value in getattr(graph_gen_func, "graph_params", {}).items()
+    })
+    return params
 
 
 def dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_trials):
@@ -97,7 +109,7 @@ def dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_tri
     """
     return {
         "graph_gen_func": graph_gen_func.__name__,
-        "graph_params": _graph_params(graph_gen_func.__name__),
+        "graph_params": _graph_params(graph_gen_func),
         "seeding_funcs": [f.__name__ for f in seeding_funcs],
         "algorithms": [a.__name__ for a in algorithms],
         "seed_nums": [int(s) for s in seed_nums],
@@ -118,7 +130,7 @@ def grouped_dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithm
     return {
         "kind": "grouped",
         "graph_gen_func": graph_gen_func.__name__,
-        "graph_params": _graph_params(graph_gen_func.__name__),
+        "graph_params": _graph_params(graph_gen_func),
         "seeding_funcs": [f.__name__ for f in seeding_funcs],
         "algorithms": [a.__name__ for a in algorithms],
         "seed_nums": [int(s) for s in seed_nums],
