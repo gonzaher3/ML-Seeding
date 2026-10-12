@@ -23,7 +23,7 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
 
 `__main__` in `test_seeding.py` is the driver. Settings at its top:
 `GRAPH_GEN_FUNCS` (currently `[IERGraphs(beta_b=100)]`), `TRAINING_SEED_NUMS`
-(currently `[50]`), `N_GRAPHS = 1000`, `K_SEED_SETS = 20`, `TASK`, `ESTIMATOR`.
+(currently `[50]`), `N_GRAPHS = 1000`, `K_SEED_SETS = 20`, `TASK`, `LABEL`, `ESTIMATOR`.
 
 1. **Grouped dataset**: `FeatureEngineering/dataset_cache.py ::
    build_grouped_training_dataset`. N_GRAPHS graph pairs x K_SEED_SETS
@@ -40,8 +40,11 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
    (between- vs within-graph), KNN k-sweep, seed-count distribution analysis,
    live seed-count sweep.
 3. **Degree-rank sanity plot** of one fresh graph pair (always runs).
-4. **TASK**: `"regression"` (target `match_ratio`) or `"classification"`
-   (`make_classification_labels`: success >= 0.9, fail <= 0.1, middle dropped).
+4. **TASK** picks the model type (`"regression"` / `"classification"`);
+   **LABEL** picks y via `model.make_target`: `"match_ratio"`, `"centered"`
+   (match_ratio minus its graph's mean -- learns only within-graph differences),
+   or `"success_fail"` (>= 0.9 / <= 0.1, middle dropped; classification only;
+   empty on IER beta_b=100). New labels = new branches in `make_target`.
 5. **`cross_validate_model`**: 5-fold GroupKFold by `graph_id`, prints R^2/RMSE
    (or accuracy/F1/AUC).
 6. **`train_model`**: one 80/20 graph-level split; prints holdout metrics and top

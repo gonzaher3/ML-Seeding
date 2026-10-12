@@ -94,6 +94,45 @@ def make_classification_labels(
     return labeled
 
 
+def center_target_by_group(
+    df,
+    target_column=DEFAULT_TARGET,
+    group_column="graph_id",
+    centered_column="match_ratio_centered",
+    drop_target=True,
+):
+    """
+    Add centered_column = target minus its group's mean (e.g. per graph).
+    drop_target=True removes the original target so it can't leak into the features.
+    """
+    centered = df.copy()
+    centered[centered_column] = (
+        df[target_column] - df.groupby(group_column)[target_column].transform("mean")
+    )
+
+    if drop_target:
+        centered = centered.drop(columns=[target_column])
+
+    return centered
+
+
+def make_target(df, label, group_column="graph_id"):
+    """
+    Build the y column for `label`. Returns (train_df, target_column).
+      "match_ratio"  -- raw match_ratio
+      "centered"     -- match_ratio minus its graph's mean
+      "success_fail" -- 1 / 0 success label, ambiguous rows dropped (classification)
+    Add new labels as new branches here.
+    """
+    if label == "match_ratio":
+        return df, "match_ratio"
+    if label == "centered":
+        return center_target_by_group(df, group_column=group_column), "match_ratio_centered"
+    if label == "success_fail":
+        return make_classification_labels(df), "match_success"
+    raise ValueError(f"Unknown label {label!r}")
+
+
 def train_model(
     df,
     estimator=None,

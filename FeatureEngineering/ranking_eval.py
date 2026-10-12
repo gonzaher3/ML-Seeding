@@ -83,7 +83,9 @@ def cross_validate_ranking(
 ):
     """
     GroupKFold (by graph_id) ranking CV of estimator (default RandomForest).
-    Returns the mean / std of top1_accuracy and mean_regret across folds.
+    Returns the mean / std of top1_accuracy and mean_regret across folds, plus
+    oof_predictions: each row's score from the fold that held its graph out
+    (array aligned with df's rows).
 
     label_column (e.g. "match_success"): train a classifier on success/fail
     labels of the training folds only. Test folds keep every seed set and
@@ -99,6 +101,7 @@ def cross_validate_ranking(
     splitter = GroupKFold(n_splits=n_splits)
 
     fold_metrics = []
+    oof_predictions = np.empty(len(df))
 
     for train_idx, test_idx in splitter.split(X, y_true, groups):
 
@@ -122,6 +125,7 @@ def cross_validate_ranking(
         model.fit(X_train, y_train)
 
         predictions = _score(model, X_test)
+        oof_predictions[test_idx] = predictions
         fold_metrics.append(
             _rank_metrics(y_test_true, predictions, groups.iloc[test_idx])
         )
@@ -144,4 +148,5 @@ def cross_validate_ranking(
         ),
         "n_splits": n_splits,
         "fold_metrics": fold_metrics,
+        "oof_predictions": oof_predictions,
     }

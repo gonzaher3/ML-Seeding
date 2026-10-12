@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import datetime
 
 import numpy as np
+import pandas as pd
 from config import *
 import matplotlib.pyplot as plt
 import scipy.stats as st
@@ -446,3 +447,111 @@ def plot_variance_shares(datasets, group_col="graph_id", score_col="match_ratio"
     )
     fig.tight_layout()
     _save_and_close("variance_shares_" + "_".join(_sanitize(l) for l in labels))
+
+
+def plot_extreme_graphs_pred_vs_true(df, y_pred, label="", n_each=3,
+                                     group_col="graph_id", score_col="match_ratio"):
+    """
+    For the n_each graphs with the lowest and highest mean true score: each
+    graph's seed-set true scores (blue) beside their predictions (orange),
+    with mean ticks and mean bias (pred - true) under each column.
+    Returns a per-graph summary DataFrame (true/pred means, bias, within-graph Spearman).
+    """
+    data = df[[group_col, score_col]].copy()
+    data["pred"] = np.asarray(y_pred, dtype=float)
+
+    order = data.groupby(group_col)[score_col].mean().sort_values().index
+    chosen = list(order[:n_each]) + list(order[-n_each:])
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    rng = np.random.default_rng(0)
+    rows = []
+
+    for i, gid in enumerate(chosen):
+        x = i + (0.6 if i >= n_each else 0)  # gap between worst and best groups
+        g = data[data[group_col] == gid]
+        true, pred = g[score_col].to_numpy(), g["pred"].to_numpy()
+
+        for offset, vals, color in ((-0.17, true, _WITHIN_COLOR), (0.17, pred, _BETWEEN_COLOR)):
+            jitter = rng.uniform(-0.08, 0.08, size=len(vals))
+            ax.scatter(x + offset + jitter, vals, s=16, color=color, alpha=0.7, linewidths=0)
+            ax.hlines(vals.mean(), x + offset - 0.13, x + offset + 0.13, color=_INK, linewidth=2)
+
+        bias = pred.mean() - true.mean()
+        rows.append({
+            group_col: gid,
+            "group": "worst" if i < n_each else "best",
+            "true_mean": true.mean(),
+            "pred_mean": pred.mean(),
+            "bias": bias,
+            "within_spearman": st.spearmanr(true, pred)[0],
+        })
+        ax.text(x, -0.1, f"bias {bias:+.3f}", transform=ax.get_xaxis_transform(),
+                ha="center", va="top", fontsize=9, color=_MUTED)
+
+    ax.set_xticks([i + (0.6 if i >= n_each else 0) for i in range(len(chosen))])
+    ax.set_xticklabels([f"graph {gid}" for gid in chosen], fontsize=9)
+    ax.set_ylabel("Match ratio (one dot = one seed set)")
+    ax.set_title(f"{label}\n{n_each} worst vs {n_each} best graphs (by mean true match ratio)", fontsize=11)
+    ax.grid(axis="y", color="#e6e5e1", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(
+        handles=[plt.Line2D([], [], marker="o", linestyle="", color=_WITHIN_COLOR),
+                 plt.Line2D([], [], marker="o", linestyle="", color=_BETWEEN_COLOR)],
+        labels=["True", "Predicted (out-of-fold)"],
+        loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=2, frameon=False,
+    )
+
+    fig.tight_layout()
+    _save_and_close(f"extreme_graphs_pred_vs_true_{_sanitize(label)}" if label else "extreme_graphs_pred_vs_true")
+
+    return pd.DataFrame(rows)
+
+
+def _scatter_panel(ax, x, y, xlabel, ylabel, title):
+    """Predicted-vs-true scatter on ax with a y = x reference line and Pearson r in the title."""
+    ax.scatter(x, y, s=6, color=_WITHIN_COLOR, alpha=0.25, linewidths=0)
+    lo, hi = min(x.min(), y.min()), max(x.max(), y.max())
+    ax.plot([lo, hi], [lo, hi], color=_MUTED, linewidth=1, linestyle="--")
+    r = np.corrcoef(x, y)[0, 1]
+    ax.set_title(f"{title}\nPearson r = {r:.3f}", fontsize=11)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.grid(color="#e6e5e1", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+
+
+def plot_predicted_vs_true(y_true, y_pred, groups=None, label="",
+                           pred_label="Predicted match ratio", true_label="True match ratio"):
+    """
+    Scatter of predicted vs true match ratio (one dot = one seed set).
+    If groups (graph_id per row) is given, adds a second panel with each
+    graph's mean subtracted from both values, showing within-graph accuracy.
+    """
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+
+    n_panels = 1 if groups is None else 2
+    fig, axes = plt.subplots(1, n_panels, figsize=(6 * n_panels, 5.5), squeeze=False)
+    axes = axes[0]
+
+    _scatter_panel(axes[0], y_true, y_pred, true_label, pred_label, "All seed sets")
+
+    if groups is not None:
+        groups = np.asarray(groups)
+        _, inverse = np.unique(groups, return_inverse=True)
+        counts = np.bincount(inverse)
+        true_c = y_true - (np.bincount(inverse, y_true) / counts)[inverse]
+        pred_c = y_pred - (np.bincount(inverse, y_pred) / counts)[inverse]
+        _scatter_panel(axes[1], true_c, pred_c,
+                       "True - graph mean", "Predicted - graph mean",
+                       "Within graphs (graph mean removed)")
+
+    if label:
+        fig.suptitle(label, fontsize=12)
+    fig.tight_layout()
+    _save_and_close(f"predicted_vs_true_{_sanitize(label)}" if label else "predicted_vs_true")

@@ -8,7 +8,7 @@ from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
 from FeatureEngineering.dataset_cache import build_grouped_training_dataset
-from FeatureEngineering.model import train_model, cross_validate_model, make_classification_labels
+from FeatureEngineering.model import train_model, cross_validate_model, make_target
 from FeatureEngineering.ranking_eval import cross_validate_ranking
 from FeatureEngineering.models.RandomForest import make_random_forest, make_random_forest_classifier
 from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
@@ -78,16 +78,19 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
     )
 
 
-def run_grouped_ranking_experiment(df, estimator=None, label_column=None):
+def run_grouped_ranking_experiment(df, estimator=None, label_column=None, target_column="match_ratio"):
     """
     Graph-level 5-fold CV of how well `estimator` picks the best seed set on
     each held-out graph. Prints top1 accuracy and regret vs chance / random pick.
 
     label_column="match_success" trains a classifier on success/fail labels;
-    None trains on match_ratio. Scoring always uses the real match_ratio.
+    None trains on target_column. Scoring uses target_column (top1 / regret
+    are the same for match_ratio and match_ratio_centered).
     """
     print(f"\nGrouped ranking, graph-level 5-fold CV ({df['graph_id'].nunique()} graphs):")
-    cv_metrics = cross_validate_ranking(df, estimator, label_column=label_column, n_splits=5)
+    cv_metrics = cross_validate_ranking(
+        df, estimator, target_column=target_column, label_column=label_column, n_splits=5
+    )
     print(
         f"   top1_accuracy = {cv_metrics['top1_accuracy_mean']:.3f} "
         f"+/- {cv_metrics['top1_accuracy_std']:.3f}"
@@ -98,6 +101,7 @@ def run_grouped_ranking_experiment(df, estimator=None, label_column=None):
         f"+/- {cv_metrics['mean_regret_std']:.3f}"
         f"  (random pick = {cv_metrics['mean_random_regret']:.4f})"
     )
+    return cv_metrics
 
 
 if __name__ == "__main__":
@@ -213,27 +217,29 @@ if __name__ == "__main__":
         title=f"{GRAPH_GEN_FUNCS[0].__name__} degree distribution",
     )
 
-    # "regression" predicts match_ratio; "classification" predicts success/fail
-    # (thresholds in config.py). Use regression for PAPER (too few successes).
-    TASK = "regression"  # "regression" or "classification"
+    # TASK = model type: "regression" or "classification".
+    # LABEL = y (see FeatureEngineering.model.make_target): "match_ratio",
+    # "centered" (match_ratio - graph mean), or "success_fail" (classification only).
+    # Use match_ratio for PAPER (too few successes for success_fail).
+    TASK = "regression"
+    LABEL = "centered"
 
     if TASK == "classification":
         ESTIMATOR = make_random_forest_classifier()
-        train_df = make_classification_labels(df)
-        TARGET_COLUMN = "match_success"
-        print(
-            f"Classification labels: {len(train_df)}/{len(df)} rows kept "
-            f"({(train_df['match_success'] == 1).sum()} success / "
-            f"{(train_df['match_success'] == 0).sum()} fail)"
-        )
     else:
         # Model under evaluation; swap in another make_* builder.
         # ESTIMATOR = make_ridge()
         # ESTIMATOR = make_hist_gradient_boosting()
         ESTIMATOR = make_random_forest()
         # ESTIMATOR = make_knn(n_neighbors=15)
-        train_df = df
-        TARGET_COLUMN = "match_ratio"
+
+    train_df, TARGET_COLUMN = make_target(df, LABEL, group_column=GROUP_COLUMN)
+    if LABEL == "success_fail":
+        print(
+            f"Classification labels: {len(train_df)}/{len(df)} rows kept "
+            f"({(train_df['match_success'] == 1).sum()} success / "
+            f"{(train_df['match_success'] == 0).sum()} fail)"
+        )
 
     # 2. Graph-level 5-fold CV of prediction accuracy.
     cv = cross_validate_model(
@@ -286,8 +292,31 @@ if __name__ == "__main__":
     # 4. Ranking eval: does the model pick the best seed set on each held-out graph?
     RUN_RANKING_EVAL = True
     if RUN_RANKING_EVAL:
-        label_column = "match_success" if TASK == "classification" else None
-        run_grouped_ranking_experiment(df, ESTIMATOR, label_column=label_column)
+        # success_fail labels only the training folds; test folds keep every
+        # seed set and are scored on match_ratio. Other labels use train_df as is.
+        if LABEL == "success_fail":
+            rank_df, rank_target, label_column = df, "match_ratio", "match_success"
+        else:
+            rank_df, rank_target, label_column = train_df, TARGET_COLUMN, None
+        cv_rank = run_grouped_ranking_experiment(
+            rank_df, ESTIMATOR, label_column=label_column, target_column=rank_target
+        )
+
+        # Out-of-fold predicted vs true score (all rows + within-graph).
+        plot_label = f"{GRAPH_GEN_FUNCS[0].__name__} ({TASK}, {LABEL})"
+        plot_predicted_vs_true(
+            rank_df[rank_target], cv_rank["oof_predictions"], groups=rank_df[GROUP_COLUMN],
+            label=plot_label, true_label=f"True {rank_target}",
+            pred_label="Predicted P(success)" if TASK == "classification" else f"Predicted {rank_target}",
+        )
+
+        # True vs predicted seed sets on the 3 worst and 3 best graphs
+        # (only for raw match_ratio; centered graph means are all 0).
+        if rank_target == "match_ratio":
+            extremes = plot_extreme_graphs_pred_vs_true(
+                df, cv_rank["oof_predictions"], label=plot_label, n_each=3,
+            )
+            print(extremes.round(4).to_string(index=False))
 
     # 5. Live trials: random_seeds vs model-guided rf_random_seeds, plotted.
     #    Note: runs on gen_ER_graphs over SEED_COUNTS, not the training setup.
