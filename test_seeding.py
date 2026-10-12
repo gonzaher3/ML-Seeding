@@ -108,7 +108,7 @@ if __name__ == "__main__":
 
     # Training-data parameters. Each generator gets its own cache file.
     # GRAPH_GEN_FUNCS = [gen_ER_graphs]
-    # GRAPH_GEN_FUNCS = [gen_PAPER_graphs]
+    # GRAPH_GEN_FUNCS = [gen_chung_lu_graphs]
     GRAPH_GEN_FUNCS = [IERGraphs(beta_b=100)]
     SEEDING_FUNCS = [random_seeds]
     ALGORITHMS = [graph_match_percolation]
@@ -116,8 +116,9 @@ if __name__ == "__main__":
     K_SEED_SETS = 20
 
     # Single seed count, near the generator's critical point (mean match_ratio ~0.5).
-    # ER: 9, PAPER: 9, IER beta_b 10:8, 20:10, 30:13, 40:14, 60:22, 100:50.
-    # TRAINING_SEED_NUMS = [9]    # gen_ER_graphs / gen_PAPER_graphs
+    # ER: 9, Chung-Lu: 9 (chosen before the Chung-Lu fix; re-sweep),
+    # IER beta_b 10:8, 20:10, 30:13, 40:14, 60:22, 100:50.
+    # TRAINING_SEED_NUMS = [9]    # gen_ER_graphs / gen_chung_lu_graphs
     TRAINING_SEED_NUMS = [50]
 
     # 1. Load the grouped dataset (N_GRAPHS x K_SEED_SETS rows, with graph_id)
@@ -145,7 +146,7 @@ if __name__ == "__main__":
             ("IER beta_b=30", IERGraphs(beta_b=30), 13),
             ("IER beta_b=40", IERGraphs(beta_b=40), 14),
             ("IER beta_b=60", IERGraphs(beta_b=60), 22),
-            ("PAPER", gen_PAPER_graphs, 9),
+            ("Chung-Lu", gen_chung_lu_graphs, 9),
             ("IER beta_b=100", IERGraphs(beta_b=100), 50),
         ]
         loaded = {
@@ -220,7 +221,7 @@ if __name__ == "__main__":
     # TASK = model type: "regression" or "classification".
     # LABEL = y (see FeatureEngineering.model.make_target): "match_ratio",
     # "centered" (match_ratio - graph mean), or "success_fail" (classification only).
-    # Use match_ratio for PAPER (too few successes for success_fail).
+    # Use match_ratio for Chung-Lu (too few successes for success_fail).
     TASK = "regression"
     LABEL = "centered"
 

@@ -207,7 +207,7 @@ def plot_match_ratio_by_seed_count(
 
     graph_label : str, optional
         Name of the graph generator these trials came from (e.g.
-        "gen_correlated_powerlaw_graphs"), shown in the title and filename
+        "gen_chung_lu_graphs"), shown in the title and filename
         so the plot is identifiable on its own. Omit to leave unlabeled.
 
     If seed_col is not a column in df (e.g. num_seeds was dropped once the

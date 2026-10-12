@@ -34,8 +34,7 @@ _GRAPH_PARAM_KEYS = {
     "gen_ER_graphs": ["N_ER_NODES", "EDGE_PROBABILITY", "ER_RHO"],
     "gen_IER_graphs": ["N_IER_NODES", "IER_RHO", "IER_BETA_A", "IER_BETA_B"],
     "gen_SBM_graphs": ["N_PER_BLOCK", "N_BLOCKS", "SBM_RHO", "BLOCK_PROBS"],
-    "gen_correlated_powerlaw_graphs": ["N_PL_NODES", "ALPHA", "PL_RHO"],
-    "gen_PAPER_graphs": ["N_PPR_NODES", "PPR_ALPHA", "PPR_EDGE_PROBABILITY", "PPR_RHO"],
+    "gen_chung_lu_graphs": ["N_CL_NODES", "CL_PARETO_SHAPE", "CL_EDGE_PROBABILITY", "CL_RHO"],
 }
 
 # Constants that don't affect the data; excluded from the fallback fingerprint.

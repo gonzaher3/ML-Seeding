@@ -24,16 +24,12 @@ IER_RHO = .6
 IER_BETA_A = 1
 IER_BETA_B = 10
 
-#Power Law Constants
-N_PL_NODES = 400
-ALPHA = 2.5
-PL_RHO = .8
-
-# PAPER Constants
-N_PPR_NODES = 400
-PPR_ALPHA = 2.5
-PPR_EDGE_PROBABILITY = .001
-PPR_RHO = .8
+# Chung-Lu Constants (gen_chung_lu_graphs). Degree density ~ d^-(CL_PARETO_SHAPE + 1).
+# CL_EDGE_PROBABILITY = 0 gives plain Chung-Lu.
+N_CL_NODES = 400
+CL_PARETO_SHAPE = 2.5
+CL_EDGE_PROBABILITY = .001
+CL_RHO = .8
 
 #Experiment Constants
 TRIALS_PER_SEED_NUMBER = 25
