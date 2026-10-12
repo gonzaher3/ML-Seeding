@@ -52,9 +52,6 @@ N_PROCS = min(8, os.cpu_count() or 1)
 BASE_SEED = 1234
 np.random.seed(BASE_SEED)
 
-# Random Forest Regressor
-RF_MODEL = None
-
 # Classification framing for the match_ratio target ("success" vs "fail"
 # seed sets) -- see FeatureEngineering/model.py::make_classification_labels.
 # match_ratio is heavily bimodal near the percolation critical seed count

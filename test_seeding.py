@@ -1,9 +1,6 @@
 import numpy as np
 import pandas as pd
-from itertools import combinations
-import matplotlib.pyplot as plt
-from Experiments import run_experiments, set_shared_model
-from graspologic.match import graph_match
+from Experiments import run_experiments
 from ExpandWhenStuck import graph_match_percolation
 from config import *
 from utils.Plotting import *
@@ -17,24 +14,9 @@ from FeatureEngineering.models.RandomForest import make_random_forest, make_rand
 from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
 from FeatureEngineering.models.Ridge import make_ridge
 from FeatureEngineering.models.KNN import make_knn, knn_k_sweep
-from utils.SeedQuality import *
-def graspologic_algorithm(G1, G2, partial_match):
 
-    _, perm_inds, _, _ = graph_match(
-        G1,
-        G2,
-        partial_match=partial_match
-    )
 
-    return perm_inds
-
-def match_ratio(predicted_permutation, optimal_permutation):
-    """
-    Computes the fraction of vertices correctly matched.
-    """
-    return np.mean(predicted_permutation == optimal_permutation)
-
-# Plots results of 2+ seeding methods on the same algorithm and graph generation function over 25 trials of varying seed numbers
+# Runs each seeding method on one generator + algorithm across seed counts; returns plot-ready results.
 def compare_seeding(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list=SEED_COUNTS, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
     results = run_experiments(
         graph_gen_funcs=[graph_gen_func],
@@ -49,182 +31,11 @@ def compare_seeding(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_lis
     return results
 
 
-def compare_algorithms(graph_gen_func, seeding_func, algorithms, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
-    results = run_experiments(
-        graph_gen_funcs=[graph_gen_func],
-        seeding_funcs=[seeding_func],
-        seed_nums=seed_nums_list,
-        algorithms=algorithms,
-        n_trials=n_trials,
-        model=model,
-    )
-
-    results = format_for_plotting(results, "algorithm")
-    return results
-
-
-def compare_seeding_sequential(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
-    """
-    Runs graph matching trials, extracts confidence intervals
-    """
-    set_shared_model(model)
-
-    # Initialize a dictionary to hold all results
-    results = {func.__name__: {s: [] for s in seed_nums_list} for func in seeding_funcs_list}
-    
-    for s in seed_nums_list:
-        print(f"Running trials for {s} seeds...")
-        
-        for _ in range(n_trials):
-            # 1. Generate Graphs
-            G1, G2_shuffled, optimal_perm = graph_gen_func()
-            
-            for seeding_func in seeding_funcs_list:
-                # 2. Grab Seeds
-                seeds_G1, seeds_G2 = seeding_func(G1, G2_shuffled, s, optimal_perm)
-                partial_match = np.column_stack((seeds_G1, seeds_G2))
-                
-                # 3. Fit Graph Match Model
-                perm_inds = algorithm(G1, G2_shuffled, partial_match)                
-                # 4. Compute and Store Score
-                score = match_ratio(perm_inds, optimal_perm)
-                results[seeding_func.__name__][s].append(score)
-    return results
-
-def compare_algorithms_sequential(graph_gen_func, seeding_func, algorithms, seed_nums_list, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
-    """
-    Compares graph matching algorithms
-    using identical random initial seeds.
-    """
-    set_shared_model(model)
-
-    results = {
-        alg.__name__: {s: [] for s in seed_nums_list}
-        for alg in algorithms
-    }
-
-    for s in seed_nums_list:
-
-        print(f"Running trials for {s} seeds...")
-
-        for trial in range(n_trials):
-            # Generate graphs
-            G1, G2_shuffled, optimal_perm = graph_gen_func()
-
-            # Generate same seeds for both algorithms
-            seeds_G1, seeds_G2 = seeding_func(G1, G2_shuffled, s, optimal_perm)
-            partial_match = np.column_stack((seeds_G1, seeds_G2))
-
-            for alg in algorithms:
-                perm_inds = alg(G1, G2_shuffled, partial_match)
-                score = match_ratio(perm_inds, optimal_perm)
-
-                results[alg.__name__][s].append(score)
-            
-    return results
-
-def seed_quality_experiment(metric, n_trials=200, n_seeds=10, graph_generator=gen_ER_graphs
-):
-    """
-    Runs repeated graph matching experiments using random seeds and
-    plots neighborhood coverage versus final match ratio.
-
-    Parameters
-    ----------
-    n_trials : int
-        Number of trials to run.
-
-    n_seeds : int
-        Number of random seeds to use in each trial.
-
-    graph_generator : function
-        Function that returns (G1, G2, optimal_permutation).
-
-    Returns
-    -------
-    coverage_values : list
-        Neighborhood coverage for each trial.
-
-    accuracy_values : list
-        Match ratio for each trial.
-    """
-
-    coverage_values = []
-    accuracy_values = []
-
-    for trial in range(n_trials):
-
-        # Generate graphs
-        G1, G2, optimal_permutation = graph_generator()
-
-        # Generate random seeds
-        seeds_G1, seeds_G2 = random_seeds(
-            G1,
-            G2,
-            n_seeds,
-            optimal_permutation
-        )
-
-        # Compute neighborhood coverage
-        coverage = metric(G1, G2, seeds_G1, seeds_G2, optimal_permutation)
-
-        # Run graph matching
-        predicted_perm = graph_match_percolation(
-            G1,
-            G2,
-            np.column_stack((seeds_G1, seeds_G2))
-        )
-
-        # Compute match ratio
-        accuracy = np.mean(predicted_perm == optimal_permutation)
-
-        coverage_values.append(coverage)
-        accuracy_values.append(accuracy)
-
-        print(f"Trial {trial + 1}/{n_trials} complete")
-
-    # Compute correlation
-    correlation = np.corrcoef(coverage_values, accuracy_values)[0, 1]
-    print(f"\nPearson correlation: {correlation:.4f}")
-
-    # Plot
-    plt.figure(figsize=(8, 6))
-    plt.scatter(coverage_values, accuracy_values)
-
-    plt.xlabel("Number of non-seed vertices with at least r seed neighbors.")
-    plt.ylabel("Match Ratio")
-    plt.title(
-        f"Step 1 Nodes ({n_trials} Trials, {n_seeds} Random Seeds)"
-    )
-    plt.grid(True)
-
-    plt.show()
-
-    return coverage_values, accuracy_values
-
-
 def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="num_seeds", score_col="match_ratio", bins=10, graph_label=None):
     """
-    Reports how match_ratio is distributed within each seed count of a cached
-    training dataset -- useful for picking a single seed count to train on
-    instead of sweeping SEED_COUNTS (which means num_seeds can no longer be
-    used as a feature).
-
-    Prints n / mean / variance / std per seed count, then plots one
-    match-ratio histogram per seed count (utils.Plotting.plot_match_ratio_by_seed_count)
-    plus a single combined heatmap across all seed counts
-    (utils.Plotting.plot_match_ratio_heatmap_by_seed_count) for spotting
-    where the distribution turns bimodal without scanning every histogram.
-
-    graph_label : str, optional
-        Name of the graph generator these rows came from (e.g. a
-        graph_gen_func.__name__), printed in the header and passed through
-        to the plot title/filename so it's clear which generator is being
-        analyzed. Omit to leave unlabeled.
-
-    If seed_col is not a column in df (num_seeds dropped once the dataset
-    was fixed to a single seed count), there is nothing to group by --
-    reports and plots the whole score_col as one distribution instead.
+    Prints n / mean / var / std of match_ratio per seed count and plots a
+    histogram per seed count plus a combined heatmap. If df has no seed_col,
+    treats all rows as one distribution. graph_label labels output and plots.
     """
     header_suffix = f" ({graph_label})" if graph_label else ""
 
@@ -269,20 +80,11 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
 
 def run_grouped_ranking_experiment(df, estimator=None, label_column=None):
     """
-    The graph-grouped ranking experiment: on a grouped dataset (M distinct
-    graphs x K seed sets each, see
-    FeatureEngineering.data.generate_grouped_feature_dataset), does a model
-    pick the best-performing seed set on a given graph?
+    Graph-level 5-fold CV of how well `estimator` picks the best seed set on
+    each held-out graph. Prints top1 accuracy and regret vs chance / random pick.
 
-    Graph-level 5-fold CV (FeatureEngineering.ranking_eval.cross_validate_ranking):
-    each fold trains a fresh `estimator` on 4/5 of the graphs and ranks the
-    seed sets of the held-out 1/5, split by graph_id so no graph is on both
-    sides. Every graph is scored exactly once. Reports top1 accuracy and
-    regret (mean +/- std across folds) against chance / random-pick baselines.
-
-    label_column: pass "match_success" to fit on the success/fail label and
-    rank by predict_proba (classification); None fits on match_ratio. Ranking
-    is always scored against real match_ratio -- see ranking_eval.py.
+    label_column="match_success" trains a classifier on success/fail labels;
+    None trains on match_ratio. Scoring always uses the real match_ratio.
     """
     print(f"\nGrouped ranking, graph-level 5-fold CV ({df['graph_id'].nunique()} graphs):")
     cv_metrics = cross_validate_ranking(df, estimator, label_column=label_column, n_splits=5)
@@ -300,11 +102,7 @@ def run_grouped_ranking_experiment(df, estimator=None, label_column=None):
 
 if __name__ == "__main__":
 
-    # ------------------------------------------------------------------
-    # Training-data parameters. To extend the model across graph types later,
-    # add generators to GRAPH_GEN_FUNCS -- each is cached in its own file, so
-    # the ones already generated are not recomputed.
-    # ------------------------------------------------------------------
+    # Training-data parameters. Each generator gets its own cache file.
     # GRAPH_GEN_FUNCS = [gen_ER_graphs]
     # GRAPH_GEN_FUNCS = [gen_PAPER_graphs]
     GRAPH_GEN_FUNCS = [IERGraphs(beta_b=100)]
@@ -313,32 +111,13 @@ if __name__ == "__main__":
     N_GRAPHS = 1000
     K_SEED_SETS = 20
 
-    # Trained/evaluated at a single seed count instead of sweeping SEED_COUNTS,
-    # so num_seeds can be dropped as a feature (see analyze_seed_count_distributions
-    # below / FEATURE_SCHEMA_VERSION=3 in FeatureEngineering/data.py). 9 is the
-    # percolation matcher's critical transition point for gen_ER_graphs (8 is the
-    # equivalent for gen_IER_graphs -- see RUN_SEED_COUNT_SWEEP below / outputs/
-    # labelled_outputs/graph_match_ratio_and_seed_count_distributions/IER/).
-    # match_ratio is most bimodal there. gen_PAPER_graphs (default params) has
-    # no bimodal transition, so 9 is chosen for a different reason: over seed
-    # counts 9-15, seed choice explains the largest share of match_ratio
-    # variance within a graph (~70% at 9, ~50% at 15) and the best-of-20 seed
-    # set beats a random pick by the most (~0.16 at 9-10, ~0.13 at 15) -- the
-    # most for the ranking evaluator to find. 9 over 10 (tied) to match ER.
-    # IERGraphs(beta_b=...) sweep: the tested seed count whose mean match_ratio
-    # is closest to 0.5 (= the tipping point where one exists) -- beta_b
-    # 10:8, 20:10, 30:13, 40:14, 60:22, 100:50 (outputs/labelled_outputs/
-    # graph_match_ratio_and_seed_count_distributions/IER/beta_b*/).
+    # Single seed count, near the generator's critical point (mean match_ratio ~0.5).
+    # ER: 9, PAPER: 9, IER beta_b 10:8, 20:10, 30:13, 40:14, 60:22, 100:50.
     # TRAINING_SEED_NUMS = [9]    # gen_ER_graphs / gen_PAPER_graphs
     TRAINING_SEED_NUMS = [50]
 
-    # 1. Grouped dataset: N_GRAPHS distinct graphs x K_SEED_SETS random seed
-    #    sets each (has a graph_id column). Loads the cache from
-    #    data/feature_cache/ when one matches these parameters and the current
-    #    FEATURE_SCHEMA_VERSION; otherwise generates it (N_GRAPHS * K_SEED_SETS
-    #    matcher runs -- slow) and caches it. overwrite=True forces
-    #    regeneration. Training/CV below split by graph_id (GROUP_COLUMN) so no
-    #    graph appears in both train and test.
+    # 1. Load the grouped dataset (N_GRAPHS x K_SEED_SETS rows, with graph_id)
+    #    from cache, or generate and cache it. overwrite=True forces regeneration.
     df = build_grouped_training_dataset(
         graph_gen_funcs=GRAPH_GEN_FUNCS,
         seeding_funcs=SEEDING_FUNCS,
@@ -350,12 +129,8 @@ if __name__ == "__main__":
     )
     GROUP_COLUMN = "graph_id"
 
-    # Optional analysis: how much of match_ratio's variation is between graphs
-    # (which graph you drew) vs within graphs (which seed set you picked)?
-    # Loads the cached grouped datasets below (never generates), saves one
-    # "graphs as columns of seed-set dots" PNG per dataset, plus one bar chart
-    # of between/within shares for all of them (utils.Plotting.variance_shares),
-    # then stops. Each entry: (label, generator, seed count it was cached at).
+    # Optional: plot between- vs within-graph match_ratio variance for each
+    # cached dataset below (label, generator, seed count), then stop.
     RUN_VARIANCE_PLOTS = False
     if RUN_VARIANCE_PLOTS:
         from FeatureEngineering.dataset_cache import load_grouped_training_dataset
@@ -380,16 +155,13 @@ if __name__ == "__main__":
         plot_variance_shares(list(loaded.items()))
         raise SystemExit
 
-    # Optional analysis: which k is best for a KNN match-ratio predictor?
-    # Sweeps neighbour counts, plots CV R^2 / RMSE vs k, then stops.
+    # Optional: plot KNN CV R^2 / RMSE vs k, then stop.
     RUN_KNN_K_SWEEP = False
     if RUN_KNN_K_SWEEP:
         knn_k_sweep(df, k_values=range(1, 51))
         raise SystemExit
 
-    # Optional analysis: how is match_ratio distributed within the cached
-    # dataset? Prints n/mean/variance/std and plots a histogram, scoped to
-    # TRAINING_SEED_NUMS since df now only contains that one seed count.
+    # Optional: print stats and plot the match_ratio distribution of df, then stop.
     RUN_SEED_COUNT_ANALYSIS = False
     if RUN_SEED_COUNT_ANALYSIS:
         analyze_seed_count_distributions(
@@ -398,27 +170,16 @@ if __name__ == "__main__":
         )
         raise SystemExit
 
-    # Optional analysis: how is match_ratio distributed across seed counts for
-    # a generator, before committing to a single TRAINING_SEED_NUMS? Runs a
-    # live sweep via Experiments.run_experiments (match_ratio only, no feature
-    # extraction / dataset cache involved) instead of load_training_dataset --
-    # num_seeds was dropped from the cached feature schema in v3 (see
-    # FEATURE_SCHEMA_VERSION in FeatureEngineering/data.py), so there is
-    # nothing to group by in a cached dataset anymore. Swap SWEEP_GRAPH_GEN
-    # for another generator to sweep a different graph type. Results for
-    # ER (critical ~9), SBM (critical ~18-22), IER (critical 8),
-    # gen_correlated_powerlaw_graphs, and gen_PAPER_graphs (the latter two:
-    # no bimodal transition found from 3 to 100 seeds, unlike the other
-    # three -- match_ratio just climbs smoothly and plateaus) are saved
-    # under outputs/labelled_outputs/graph_match_ratio_and_seed_count_distributions/.
+    # Optional: live sweep of match_ratio across seed counts for one generator
+    # (no features, no cache), then stop. Used to pick TRAINING_SEED_NUMS;
+    # past results are in outputs/labelled_outputs/.
     RUN_SEED_COUNT_SWEEP = False
     if RUN_SEED_COUNT_SWEEP:
         SWEEP_GRAPH_GEN = gen_IER_graphs
         SWEEP_SEED_COUNTS = [3, 5, 7, 9, 11, 13, 15, 18, 22, 30, 40, 50, 65, 80, 100]
         SWEEP_TRIALS = 300
 
-        # Sanity check for the generator actually being swept here (not
-        # GRAPH_GEN_FUNCS[0], which may be a different generator entirely).
+        # Degree plot of one pair from the swept generator.
         _sweep_G1, _sweep_G2, _ = SWEEP_GRAPH_GEN()
         plot_degree_rank(
             [_sweep_G1, _sweep_G2],
@@ -444,12 +205,7 @@ if __name__ == "__main__":
         )
         raise SystemExit
 
-    # Default sanity check for the main training/model flow below: what does
-    # a graph from this generator actually look like structurally --
-    # homogeneous or hub-heavy? One fresh example pair, not tied to any
-    # cached row (raw graphs are never persisted, only their extracted
-    # features are). Only runs here (not above the toggles) so it always
-    # reflects whichever generator's data is actually about to be used.
+    # Degree plot of one fresh pair from the training generator.
     _example_G1, _example_G2, _ = GRAPH_GEN_FUNCS[0]()
     plot_degree_rank(
         [_example_G1, _example_G2],
@@ -457,12 +213,8 @@ if __name__ == "__main__":
         title=f"{GRAPH_GEN_FUNCS[0].__name__} degree distribution",
     )
 
-    # Toggle: train a match_ratio regressor, or reframe as binary success/fail
-    # classification (match_ratio is heavily bimodal near the percolation
-    # critical seed count -- see SUCCESS_THRESHOLD / FAIL_THRESHOLD in
-    # config.py). Flip this one line to switch; everything below adapts.
-    # gen_PAPER_graphs needs "regression": at 9 seeds its match_ratio stays
-    # ~0.1-0.45, so the 0.9 / 0.1 thresholds leave almost no success rows.
+    # "regression" predicts match_ratio; "classification" predicts success/fail
+    # (thresholds in config.py). Use regression for PAPER (too few successes).
     TASK = "regression"  # "regression" or "classification"
 
     if TASK == "classification":
@@ -475,8 +227,7 @@ if __name__ == "__main__":
             f"{(train_df['match_success'] == 0).sum()} fail)"
         )
     else:
-        # Model under evaluation. Swap in another make_* builder -- or any sklearn
-        # regressor / Pipeline -- to compare; the cached dataset is unchanged.
+        # Model under evaluation; swap in another make_* builder.
         # ESTIMATOR = make_ridge()
         # ESTIMATOR = make_hist_gradient_boosting()
         ESTIMATOR = make_random_forest()
@@ -484,9 +235,7 @@ if __name__ == "__main__":
         train_df = df
         TARGET_COLUMN = "match_ratio"
 
-    # 2. Cross-validate before spending time on the comparison sweep. One 80/20
-    #    holdout R^2 is too noisy on this data to trust; k-fold shows whether the
-    #    model explains real variance in match_ratio and how stable that is.
+    # 2. Graph-level 5-fold CV of prediction accuracy.
     cv = cross_validate_model(
         train_df, ESTIMATOR, target_column=TARGET_COLUMN, n_splits=5, group_column=GROUP_COLUMN
     )
@@ -510,9 +259,8 @@ if __name__ == "__main__":
             f" overfit gap {cv['train_r2_mean'] - cv['test_r2_mean']:.3f})"
         )
 
-    # 3. Fit the model that will guide seeding (train_model keeps its own 80/20
-    #    split; the single holdout metric below is just one such split -- trust
-    #    the k-fold numbers above) and show what it leans on.
+    # 3. Fit the model on an 80/20 graph-level split; print holdout metrics and
+    #    top feature importances. `model` is used by step 5.
     model, metrics, importance, _ = train_model(
         train_df, ESTIMATOR, target_column=TARGET_COLUMN, group_column=GROUP_COLUMN
     )
@@ -535,16 +283,14 @@ if __name__ == "__main__":
         )
     print(importance.head(10))
 
-    # 4. Ranking evaluation: on each graph, does the model pick the best of
-    #    its K_SEED_SETS seed sets? Graph-level 5-fold CV with fresh models --
-    #    see run_grouped_ranking_experiment.
+    # 4. Ranking eval: does the model pick the best seed set on each held-out graph?
     RUN_RANKING_EVAL = True
     if RUN_RANKING_EVAL:
         label_column = "match_success" if TASK == "classification" else None
         run_grouped_ranking_experiment(df, ESTIMATOR, label_column=label_column)
 
-    # 5. Seeding comparison: live trials of random_seeds vs the model-guided
-    #    rf_random_seeds (using `model` from step 3) across SEED_COUNTS, plotted.
+    # 5. Live trials: random_seeds vs model-guided rf_random_seeds, plotted.
+    #    Note: runs on gen_ER_graphs over SEED_COUNTS, not the training setup.
     RUN_SEEDING_COMPARISON = False
     if RUN_SEEDING_COMPARISON:
         res = compare_seeding(

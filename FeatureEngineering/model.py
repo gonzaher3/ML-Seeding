@@ -1,12 +1,6 @@
 """
-Training / evaluation for the match-ratio predictor.
-
-Everything here is estimator-agnostic: pass any scikit-learn regressor (or
-Pipeline) as ``estimator`` and it is trained / cross-validated on the cached
-feature dataset. Concrete estimators live in their own modules under
-``FeatureEngineering/models/`` (e.g. ``models.RandomForest.make_random_forest``,
-``models.KNN.make_knn``); when ``estimator`` is left as ``None`` a default
-RandomForest is used.
+Training / evaluation for the match-ratio predictor. Works with any sklearn
+regressor, classifier or Pipeline; estimator=None uses the default RandomForest.
 """
 
 import numpy as np
@@ -47,10 +41,9 @@ DEFAULT_TARGET = "match_ratio"
 # Training / evaluation
 # --------------------------------------------------------------------------- #
 def _resolve_estimator(estimator, random_state):
-    """Fall back to the default RandomForest when no estimator is given."""
+    """Return estimator, or the default RandomForest if None."""
     if estimator is None:
-        # Imported lazily so model.py carries no import-time dependency on the
-        # models/ package (models/*.py import from here).
+        # Lazy import: models/*.py import from this module.
         from FeatureEngineering.models.RandomForest import make_random_forest
         return make_random_forest(random_state=random_state)
     return estimator
@@ -60,14 +53,8 @@ def compute_feature_importance(
     model, X, y, feature_names, n_repeats=5, random_state=DEFAULT_RANDOM_STATE
 ):
     """
-    Feature importance for any fitted estimator, as a descending pandas.Series:
-
-      * tree models   -> native ``feature_importances_``
-      * linear models -> ``abs(coef_)``
-      * anything else (e.g. KNN) -> permutation importance on ``(X, y)``
-
-    For a Pipeline the final step decides which branch is taken; permutation
-    importance is always run through the whole pipeline so preprocessing applies.
+    Feature importance as a descending Series: feature_importances_ for trees,
+    abs(coef_) for linear models, permutation importance otherwise.
     """
     final = model.steps[-1][1] if isinstance(model, Pipeline) else model
 
@@ -92,18 +79,9 @@ def make_classification_labels(
     drop_target=True,
 ):
     """
-    Reframe the match_ratio regression target as binary success/fail
-    classification: rows with ``target_column >= success_threshold`` are
-    labeled 1, rows with ``target_column <= fail_threshold`` are labeled 0,
-    and rows strictly between the two (the ambiguous middle band, with no
-    well-defined ground-truth label) are dropped.
-
-    ``drop_target=True`` (the default; used when training a plain match_ratio
-    classifier) also drops ``target_column`` from the returned frame, since
-    otherwise it would leak the label directly into the features. Callers
-    that still need the real match_ratio afterward (e.g. ranking_eval.py,
-    which measures regret in match_ratio units regardless of task) should
-    pass ``drop_target=False``.
+    Label rows success (1) if target >= success_threshold, fail (0) if
+    <= fail_threshold, and drop the rows in between. drop_target=True also
+    drops target_column so it can't leak into the features.
     """
     success = df[target_column] >= success_threshold
     fail = df[target_column] <= fail_threshold
@@ -125,31 +103,11 @@ def train_model(
     group_column=None,
 ):
     """
-    Fit ``estimator`` (any sklearn regressor/classifier or Pipeline; default
-    RandomForest regressor) on an 80/20 split of ``df`` and report holdout
-    metrics + feature importance.
+    Fit estimator on an 80/20 split (by group_column if given, e.g. graph_id).
 
-    ``group_column`` (e.g. "graph_id" for the grouped dataset): dropped from
-    the features and used to split by group (GroupShuffleSplit) so every row
-    of a given graph lands entirely in train or entirely in test. The split is
-    not stratified in this mode. Default None keeps the row-level split.
-
-    For a classifier (e.g. FeatureEngineering.models.RandomForest
-    .make_random_forest_classifier trained on a make_classification_labels
-    frame), the holdout split is stratified and metrics are
-    accuracy/precision/recall/f1 (+roc_auc when predict_proba is available)
-    instead of r2/mse/rmse/mae.
-
-    Returns
-    -------
-    model              : the fitted estimator
-    metrics            : dict -- regression: r2, mse, rmse, mae
-                                  classification: accuracy, precision, recall,
-                                  f1, confusion_matrix (2x2 ndarray, rows =
-                                  actual fail/success, cols = predicted),
-                                  (roc_auc)
-    feature_importance : pandas.Series (see compute_feature_importance)
-    predictions        : np.ndarray -- predictions on the holdout split
+    Returns (model, metrics, feature_importance, holdout predictions).
+    metrics: r2 / mse / rmse / mae for regression; accuracy / precision /
+    recall / f1 / confusion_matrix (/ roc_auc) for classification.
     """
     X = df.drop(columns=[c for c in (target_column, group_column) if c is not None])
     y = df[target_column]
@@ -179,8 +137,7 @@ def train_model(
             "precision": precision_score(y_test, predictions, zero_division=0),
             "recall": recall_score(y_test, predictions, zero_division=0),
             "f1": f1_score(y_test, predictions, zero_division=0),
-            # Rows = actual (0 fail, 1 success), columns = predicted; fixed
-            # label order so the layout is stable even if a class is missing.
+            # Rows = actual (0 fail, 1 success), columns = predicted.
             "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]),
         }
         if hasattr(model, "predict_proba"):
@@ -211,35 +168,10 @@ def cross_validate_model(
     group_column=None,
 ):
     """
-    K-fold cross-validation of ``estimator`` (default RandomForest regressor).
-
-    ``group_column`` (e.g. "graph_id" for the grouped dataset): dropped from
-    the features and folds are split by group (GroupKFold for regression,
-    StratifiedGroupKFold for classification) so no graph spans train and test.
-    Default None keeps the row-level KFold / StratifiedKFold.
-
-    A single 80/20 split (train_model) gives one R^2 that swings noticeably with
-    the split on a dataset this size; k-fold refits on ``n_splits`` folds and
-    reports the spread, so you can judge real predictive power before relying on
-    the model to guide seed selection.
-
-    For a classifier, folds are stratified (StratifiedKFold) and scored on
-    accuracy/f1/roc_auc instead of r2/rmse.
-
-    ``return_train_score=False`` skips scoring the training folds -- worth it in
-    tight loops (e.g. a KNN k-sweep), where the training-fold prediction is the
-    bulk of the cost and the number is not needed.
-
-    Returns
-    -------
-    dict
-        regression:     test_r2_folds / test_r2_mean / test_r2_std
-                         test_rmse_folds / test_rmse_mean
-                         train_r2_mean (overfit reference; NaN if return_train_score=False)
-        classification: test_accuracy_folds / test_accuracy_mean / test_accuracy_std
-                         test_f1_mean / test_roc_auc_mean
-                         train_accuracy_mean (NaN if return_train_score=False)
-        both:           n_splits, n_rows
+    K-fold CV of estimator (GroupKFold / StratifiedGroupKFold if group_column
+    is given). Returns per-fold and mean test scores (r2 / rmse, or accuracy /
+    f1 / roc_auc) plus mean train score. return_train_score=False skips the
+    train score.
     """
     X = df.drop(columns=[c for c in (target_column, group_column) if c is not None])
     y = df[target_column]
@@ -307,18 +239,8 @@ def cross_validate_model(
 
 def predict_seed_score(model, G1_nx, G2_nx, seeds_G1):
     """
-    Score a candidate seed set with a trained match-ratio model (any
-    estimator returned by train_model). A model must have been trained /
-    broadcast to this process first.
-
-    Only the G1 seed vertices are needed: features never depend on where the
-    seeds land in G2 (see compute_seed_features).
-
-    Returns the predicted match_ratio for a regressor, or predicted
-    P(success) (predict_proba) for a classifier -- either way a single
-    continuous value, so callers (rf_random_seeds, rf_greedy_seeds,
-    RFHillClimber in utils/SeedingMethods.py) can keep ranking candidates
-    with a plain ``>`` regardless of which task the model was trained on.
+    Score one G1 seed set with a trained model: predicted match_ratio, or
+    P(success) for a classifier. Used by the ML seeders.
     """
     features = compute_seed_features(
         G1_nx,

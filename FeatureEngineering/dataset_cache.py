@@ -1,27 +1,11 @@
 """
-Disk cache for feature-engineering training data.
+Disk cache for the grouped feature datasets.
 
-Building one training row runs the percolation matcher on a freshly sampled
-graph pair, so a full dataset costs minutes. Nothing about that computation is
-random run-to-run (Experiments.build_jobs derives every per-job seed from
-config.BASE_SEED), so once a dataset is generated there is no reason to
-regenerate it unless a parameter that shapes it actually changes.
-
-Everything that shapes a dataset -- the graph generator plus the config
-constants it reads, the seeding funcs, seed counts, algorithms, trials per row,
-BASE_SEED, and the feature schema version -- is hashed into a short fingerprint.
-A dataset is stored at
-
-    <cache_dir>/<graph_gen_func>__<fingerprint>.pkl
-
-with a human-readable "<...>.meta.json" sidecar next to it. Change any of those
-parameters and the fingerprint changes, so you get a *new* cache file and the
-old one is left untouched (handy for A/B-ing regimes).
-
-There is one file per graph generator, so extra graph types can be added later
-without recomputing the ones already cached. build_training_dataset() generates
-(or reuses) each generator's file and returns them concatenated;
-load_training_dataset() only reads -- it never generates.
+One <generator>__<fingerprint>.pkl (+ .meta.json) per generator in
+data/feature_cache/. The fingerprint hashes everything that shapes the
+data (generator + its config constants, seeding funcs, algorithms, seed
+counts, n_graphs, k_seed_sets, BASE_SEED, FEATURE_SCHEMA_VERSION), so
+changing any of them writes a new file.
 """
 
 import hashlib
@@ -36,7 +20,6 @@ import config
 from config import BASE_SEED
 from FeatureEngineering.data import (
     FEATURE_SCHEMA_VERSION,
-    generate_feature_dataset,
     generate_grouped_feature_dataset,
 )
 
@@ -45,10 +28,8 @@ from FeatureEngineering.data import (
 DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "feature_cache"
 
 
-# The config constants each generator in utils/Graphs.py actually reads. Only
-# these go into that generator's fingerprint, so editing an unrelated constant
-# in config.py does not invalidate its cache. A generator not listed here falls
-# back to hashing every UPPERCASE config constant except the denylist below.
+# Config constants each generator reads; only these go into its fingerprint.
+# Unlisted generators hash every UPPERCASE config constant except the denylist.
 _GRAPH_PARAM_KEYS = {
     "gen_ER_graphs": ["N_ER_NODES", "EDGE_PROBABILITY", "ER_RHO"],
     "gen_IER_graphs": ["N_IER_NODES", "IER_RHO", "IER_BETA_A", "IER_BETA_B"],
@@ -57,14 +38,12 @@ _GRAPH_PARAM_KEYS = {
     "gen_PAPER_graphs": ["N_PPR_NODES", "PPR_ALPHA", "PPR_EDGE_PROBABILITY", "PPR_RHO"],
 }
 
-# Config constants that do not change the data values themselves: parallelism,
-# comparison-sweep knobs, the in-memory model slot. Excluded from the
-# unknown-generator fallback fingerprint.
-_FALLBACK_DENYLIST = {"N_PROCS", "RF_MODEL", "TRIALS_PER_SEED_NUMBER", "SEED_COUNTS"}
+# Constants that don't affect the data; excluded from the fallback fingerprint.
+_FALLBACK_DENYLIST = {"N_PROCS", "TRIALS_PER_SEED_NUMBER", "SEED_COUNTS"}
 
 
 def _to_jsonable(value):
-    """Make numpy scalars / arrays JSON-serialisable and stable across runs."""
+    """Convert numpy scalars / arrays to JSON-serialisable values."""
     if isinstance(value, np.ndarray):
         return value.tolist()
     if isinstance(value, np.integer):
@@ -76,10 +55,8 @@ def _to_jsonable(value):
 
 def _graph_params(graph_gen_func):
     """
-    The config constants that define this generator's graphs. A parameterised
-    generator (e.g. utils.Graphs.IERGraphs) is looked up by its base_name and
-    its own graph_params override the config defaults, so each parameter
-    setting gets its own fingerprint.
+    Config constants that define this generator's graphs, plus any
+    graph_params set on the generator (e.g. IERGraphs beta values).
     """
     keys = _GRAPH_PARAM_KEYS.get(
         getattr(graph_gen_func, "base_name", graph_gen_func.__name__)
@@ -101,31 +78,10 @@ def _graph_params(graph_gen_func):
     return params
 
 
-def dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_trials):
-    """
-    The full, human-readable parameter set that identifies one per-generator
-    dataset. Hashed for the cache filename and also written to the .meta.json
-    sidecar so a cache directory is self-describing.
-    """
-    return {
-        "graph_gen_func": graph_gen_func.__name__,
-        "graph_params": _graph_params(graph_gen_func),
-        "seeding_funcs": [f.__name__ for f in seeding_funcs],
-        "algorithms": [a.__name__ for a in algorithms],
-        "seed_nums": [int(s) for s in seed_nums],
-        "n_trials": int(n_trials),
-        "base_seed": int(BASE_SEED),
-        "feature_schema_version": str(FEATURE_SCHEMA_VERSION),
-    }
-
-
 def grouped_dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets):
     """
-    Like dataset_metadata, but for the graph-grouped ranking dataset
-    (generate_grouped_feature_dataset): n_graphs distinct graphs x
-    k_seed_sets seed-set draws each, instead of one flat n_trials. The
-    explicit "kind" marker guarantees this never collides with a
-    dataset_metadata fingerprint even if every other parameter matched.
+    Parameters identifying one grouped dataset; hashed into the cache
+    filename and written to the .meta.json sidecar.
     """
     return {
         "kind": "grouped",
@@ -175,120 +131,6 @@ def _concat(frames, graph_gen_funcs):
     return combined
 
 
-def build_training_dataset(
-    graph_gen_funcs,
-    seeding_funcs,
-    seed_nums,
-    algorithms,
-    n_trials,
-    cache_dir=DEFAULT_CACHE_DIR,
-    overwrite=False,
-):
-    """
-    Generate (or reuse) one cached feature dataset per graph generator and
-    return them concatenated into a single DataFrame.
-
-    For each generator: if a cache file whose parameters match already exists
-    and ``overwrite`` is False, it is loaded from disk; otherwise the dataset is
-    generated with ``generate_feature_dataset``, pickled, and given a
-    ``.meta.json`` sidecar.
-
-    Parameters
-    ----------
-    graph_gen_funcs : list of callables
-        One dataset is cached per entry. Add more later without recomputing the
-        ones already on disk.
-    seeding_funcs, seed_nums, algorithms, n_trials
-        Passed straight through to ``generate_feature_dataset``.
-    cache_dir : path
-        Where the ``.pkl`` / ``.meta.json`` files live.
-    overwrite : bool
-        Regenerate and overwrite even if a matching cache file exists.
-    """
-    cache_dir = Path(cache_dir)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    print(f"[cache] dir: {cache_dir}")
-
-    frames = []
-
-    for graph_gen_func in graph_gen_funcs:
-        meta = dataset_metadata(
-            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_trials
-        )
-        pkl_path, meta_path = _paths(meta, cache_dir)
-
-        if pkl_path.exists() and not overwrite:
-            print(f"[cache] hit  {graph_gen_func.__name__}: {pkl_path.name}")
-            frames.append(pd.read_pickle(pkl_path))
-            continue
-
-        print(
-            f"[cache] miss {graph_gen_func.__name__}: generating "
-            f"~{len(seed_nums) * n_trials} rows -> {pkl_path.name}"
-        )
-
-        df = generate_feature_dataset(
-            graph_gen_funcs=[graph_gen_func],
-            seeding_funcs=seeding_funcs,
-            seed_nums=seed_nums,
-            algorithms=algorithms,
-            n_trials=n_trials,
-        )
-
-        df.to_pickle(pkl_path)
-        meta_path.write_text(
-            json.dumps(
-                {
-                    **meta,
-                    "n_rows": len(df),
-                    "written": time.strftime("%Y-%m-%d %H:%M:%S"),
-                },
-                indent=2,
-            )
-        )
-        print(f"[cache] wrote {len(df)} rows -> {pkl_path.name}")
-        frames.append(df)
-
-    return _concat(frames, graph_gen_funcs)
-
-
-def load_training_dataset(
-    graph_gen_funcs,
-    seeding_funcs,
-    seed_nums,
-    algorithms,
-    n_trials,
-    cache_dir=DEFAULT_CACHE_DIR,
-):
-    """
-    Load and concatenate the cached datasets for the given generators.
-
-    Never generates anything: raises ``FileNotFoundError`` if any generator's
-    cache file is missing (parameters must match what ``build_training_dataset``
-    was called with). Use this on every run after the first.
-    """
-    cache_dir = Path(cache_dir)
-    frames = []
-
-    for graph_gen_func in graph_gen_funcs:
-        meta = dataset_metadata(
-            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_trials
-        )
-        pkl_path, _ = _paths(meta, cache_dir)
-
-        if not pkl_path.exists():
-            raise FileNotFoundError(
-                f"No cached dataset for {graph_gen_func.__name__} at {pkl_path}. "
-                f"Run build_training_dataset(...) with the same parameters first "
-                f"(or pass overwrite=True to force a rebuild)."
-            )
-
-        print(f"[cache] load {graph_gen_func.__name__}: {pkl_path.name}")
-        frames.append(pd.read_pickle(pkl_path))
-
-    return _concat(frames, graph_gen_funcs)
-
-
 def build_grouped_training_dataset(
     graph_gen_funcs,
     seeding_funcs,
@@ -300,13 +142,8 @@ def build_grouped_training_dataset(
     overwrite=False,
 ):
     """
-    Like build_training_dataset, but for the graph-grouped ranking dataset:
-    n_graphs distinct graphs x k_seed_sets seed-set draws each (see
-    generate_grouped_feature_dataset), cached under its own fingerprint
-    (grouped_dataset_metadata) so it never collides with the single-row cache.
-
-    Deliberately a separate function rather than a shared/refactored one, so
-    the existing single-row cache path is never at risk from this addition.
+    Load each generator's grouped dataset from cache, or generate and cache
+    it; return them concatenated. overwrite=True forces regeneration.
     """
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -366,11 +203,7 @@ def load_grouped_training_dataset(
     k_seed_sets,
     cache_dir=DEFAULT_CACHE_DIR,
 ):
-    """
-    Load and concatenate the cached grouped-ranking datasets for the given
-    generators. Never generates anything: raises FileNotFoundError if any
-    generator's cache file is missing.
-    """
+    """Load cached grouped datasets only; raises FileNotFoundError if one is missing."""
     cache_dir = Path(cache_dir)
     frames = []
 

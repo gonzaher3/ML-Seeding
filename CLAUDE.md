@@ -1,176 +1,154 @@
 # CLAUDE.md
 
-## What this project is
+## Purpose
 
 A research codebase (UMD Math REU) on **seed selection for seeded graph matching**.
 
-Given two correlated, noisy versions of the same graph and a small set of known
-vertex correspondences ("seeds"), a matching algorithm tries to recover the rest
-of the correspondence. The question this project studies: **which seeds should we
-pick so the matcher recovers the most of the graph?**
+Given two correlated, noisy copies of a graph (G1, G2) and a few known vertex
+correspondences ("seeds"), the **percolation matcher** (`ExpandWhenStuck.py`)
+recovers the rest of the correspondence. Which seeds you pick strongly affects
+how much it recovers.
 
-**The focus is using Machine Learning to predict successful seed sets.** A Random
-Forest regressor is trained to map *features of a seed set* → *expected match
-ratio*, and that predictor is then used to select or greedily grow seed sets that
-are predicted to match well. The hand-crafted seeding heuristics and the
-seed-quality metrics exist mainly as baselines / feature inspiration for the ML
-approach.
+**Goal: find a machine-learning model that learns something useful for
+selecting seeds for percolation graph matching.** A model maps *features of a
+candidate seed set* (computed from G1 / whole-graph structure only) to its
+*expected match ratio*, and is judged mainly on whether it can **rank** seed
+sets on the same graph, i.e. pick a better-than-random seed set.
 
-## Core pipeline
+The percolation matcher is the only algorithm studied. graspologic is a
+dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
+`sample_edges_corr`), not for matching.
 
-Every experiment is a loop over trials, each trial:
+## Pipeline (what `python test_seeding.py` runs)
 
-1. **Generate a correlated graph pair** — `utils/Graphs.py`
-   `gen_ER_graphs`, `gen_SBM_graphs`, `gen_correlated_powerlaw_graphs`,
-   `gen_PAPER_graphs`. Each returns `(G1, G2_shuffled, optimal_permutation)`.
-   `G2` is a correlated copy of `G1` permuted by a random shuffle;
-   `optimal_permutation[i]` is the true match in `G2` for vertex `i` in `G1`.
-   Graphs are ~600 nodes; parameters in `config.py`.
+`__main__` in `test_seeding.py` is the driver. Settings at its top:
+`GRAPH_GEN_FUNCS` (currently `[IERGraphs(beta_b=100)]`), `TRAINING_SEED_NUMS`
+(currently `[50]`), `N_GRAPHS = 1000`, `K_SEED_SETS = 20`, `TASK`, `ESTIMATOR`.
 
-2. **Pick seeds** — `utils/SeedingMethods.py`
-   Signature: `seeding_func(G1, G2, n_seeds, optimal_permutation) -> (seeds_G1, seeds_G2)`.
-   Seeds are always *correct* pairs (`seeds_G2 = optimal_permutation[seeds_G1]`);
-   the strategy only chooses *which* `G1` vertices to use.
+1. **Grouped dataset**: `FeatureEngineering/dataset_cache.py ::
+   build_grouped_training_dataset`. N_GRAPHS graph pairs x K_SEED_SETS
+   `random_seeds` draws each; one row per (graph, seed set) = features +
+   `match_ratio` + `graph_id`. Loaded from `data/feature_cache/` if a
+   fingerprint-matching `.pkl` exists, else generated (20000 matcher runs,
+   slow) and cached.
+   - Generation: `FeatureEngineering/data.py :: generate_grouped_feature_dataset`
+     -> `run_grouped_feature_trial` (one graph, K seed sets; whole-graph
+     features computed once via `compute_whole_graph_features`, seed-set
+     features via `compute_single_graph_seed_features`).
+2. **Optional analyses** behind `RUN_*` flags (all `False` by default; each
+   does its thing then `raise SystemExit`): variance decomposition plots
+   (between- vs within-graph), KNN k-sweep, seed-count distribution analysis,
+   live seed-count sweep.
+3. **Degree-rank sanity plot** of one fresh graph pair (always runs).
+4. **TASK**: `"regression"` (target `match_ratio`) or `"classification"`
+   (`make_classification_labels`: success >= 0.9, fail <= 0.1, middle dropped).
+5. **`cross_validate_model`**: 5-fold GroupKFold by `graph_id`, prints R^2/RMSE
+   (or accuracy/F1/AUC).
+6. **`train_model`**: one 80/20 graph-level split; prints holdout metrics and top
+   feature importances. Returns `(model, metrics, importance, predictions)`;
+   with default flags the fitted `model` is only used by step 8.
+7. **`run_grouped_ranking_experiment`** -> `ranking_eval.cross_validate_ranking`
+   (`RUN_RANKING_EVAL = True`): graph-level 5-fold CV; per held-out graph, does
+   the model's top pick among its K seed sets match the true best? Reports
+   top1 accuracy (vs chance 1/K) and regret (vs random pick). **This is the
+   headline metric.**
+8. **Seeding comparison** (`RUN_SEEDING_COMPARISON = False`): live
+   `random_seeds` vs `rf_random_seeds` via `compare_seeding`, plotted with
+   `plot_results`. Caveat: it is hard-coded to `gen_ER_graphs` over
+   `SEED_COUNTS`, which differs from the training generator / seed count --
+   align them before trusting the result.
 
-3. **Run a matching algorithm** — `algorithm(G1, G2, partial_match) -> perm`
-   - `graph_match_percolation` (`ExpandWhenStuck.py`) — custom percolation matcher
-     (mark candidate pairs by matched-neighbor support, greedily commit pairs with
-     support >= `r=2`, propagate, relax threshold when stuck). Primary algorithm.
-   - `graspologic_algorithm` (`test_seeding.py`) — wraps `graspologic.match.graph_match`
-     (Frank-Wolfe / FAQ solver).
-
-4. **Score** — `match_ratio = mean(predicted_perm == optimal_permutation)`.
-
-## The ML approach (the point of the project)
-
-- **Feature extraction** — `FeatureEngineering/data.py :: compute_seed_features`
-  Describes a candidate seed set with, computed **inside `G1` only**, degree
-  stats, neighbor / two-hop stats, clustering, pairwise seed distances, and
-  graph exposure; plus whole-graph structural stats of `G1` and `G2` and their
-  `G1`-vs-`G2` differences. `num_seeds` is added as a feature. Nothing depends
-  on where the seeds land in `G2` — at selection time only the `G1` seed
-  vertices are known (the `G2` matches are revealed afterward).
-
-- **Dataset generation** — `FeatureEngineering/data.py :: generate_feature_dataset`
-  Runs many trials in parallel; one row per trial = feature vector + `match_ratio`
-  target.
-
-- **Model** — `FeatureEngineering/model.py` is the estimator-agnostic engine:
-  `train_model(df, estimator=None)` and `cross_validate_model(df, estimator=None)`
-  take any sklearn regressor / Pipeline; `estimator=None` falls back to a default
-  RandomForest. `train_model` reports R^2 / MSE / RMSE / MAE + a feature-importance
-  Series (native for trees, permutation importance otherwise). `predict_seed_score(
-  model, G1_nx, G2_nx, seeds_G1)` recomputes features for a candidate seed set and
-  returns predicted match ratio — works with whatever estimator was trained.
-  Concrete models live under `FeatureEngineering/models/` — one module each,
-  exposing a `make_*` builder (`RandomForest.make_random_forest`,
-  `HistGradientBoosting.make_hist_gradient_boosting`, `Ridge.make_ridge` and
-  `KNN.make_knn` — both scaled) plus any model-specific analysis
-  (`KNN.knn_k_sweep` sweeps neighbour count vs CV R^2 / RMSE). Add a new model as
-  a sibling module.
-
-- **ML-driven seeders** — `utils/SeedingMethods.py`
-  - `rf_random_seeds` — sample N random seed sets, keep the one the RF scores best.
-  - `rf_greedy_seeds` — build the seed set one vertex at a time, each step adding
-    the candidate the RF predicts is best.
-  - `RFHillClimber` — start from `highest_degree_seeds`, repeatedly swap one seed
-    if the RF predicts an improvement.
-  `rf_random_seeds` / `rf_greedy_seeds` read the model via `get_rf_model()`, which
-  returns whatever model was broadcast to this process (see "Parallelism").
-  `RFHillClimber` carries its own. **Nothing is loaded from or written to disk.**
-
-- **No persisted model artifacts.** The model is trained fresh each run in
-  `test_seeding.py` (from the cached feature dataset), kept in memory, and passed
-  to `compare_seeding(model=...)`.
-
-## Baselines & analysis
-
-- **Heuristic seeders** — `utils/SeedingMethods.py`: `random_seeds`,
-  `highest_degree_seeds`, `betweenness_seeds`, `triangle_degree_ratio_seeds`,
-  `neighbor_degree_seeds`, `jaccard_cluster_seeds`, `spectral_unique_seeds`,
-  `blocked_random_seeds`, `blocked_highest_degree_seeds` (SBM-aware).
-- **Seed-quality metrics** — `utils/SeedQuality.py`: neighborhood coverage,
-  multi-seed exposure, initial mark potential, seed dispersion, second-hop
-  coverage, internal edges, distance-to-hubs. Used to test whether a single
-  hand-crafted metric predicts match success (`seed_quality_experiment`).
-
-## Key files
+## Files
 
 | File | Role |
 |---|---|
-| `test_seeding.py` | Top-level driver. `__main__` = build/load the cached grouped dataset (`N_GRAPHS` x `K_SEED_SETS`, `build_grouped_training_dataset`) -> `cross_validate_model` -> `train_model` -> `run_grouped_ranking_experiment` (graph-level 5-fold ranking CV, `RUN_RANKING_EVAL`) -> optional `compare_seeding([random_seeds, rf_random_seeds], model=model)` + plot (`RUN_SEEDING_COMPARISON`). `TASK` picks regression vs classification; `ESTIMATOR` picks the model type. Also defines `compare_seeding`, `compare_algorithms`, `*_sequential` variants (all take `model=`), `seed_quality_experiment`. |
-| `FeatureEngineering/ranking_eval.py` | Within-graph ranking metrics (top1 accuracy, regret vs random pick): `cross_validate_ranking` (used by `__main__`), plus `evaluate_ranking` / `evaluate_pretrained`. Always splits by `graph_id`. |
-| `Experiments.py` | `build_jobs` (cartesian product of graph gen x seeding x seed count x algorithm x trials; stamps each job with an `index` and a deterministic `seed`) + `run_parallel` (the one shared `Pool(N_PROCS)` driver; tasks return `(index, result)`; a `Pool` initializer broadcasts the model to every worker once) + `run_experiments` (groups scores by name). `set_shared_model` / `get_worker_model` hold one model per process. |
-| `config.py` | All constants: graph sizes, edge probs, correlations `rho`, `TRIALS_PER_SEED_NUMBER = 25`, `SEED_COUNTS = [3..15]`, `N_PROCS = min(8, os.cpu_count())`, `BASE_SEED = 1234`. |
-| `utils/Graphs.py` | Correlated graph-pair generators. |
-| `utils/SeedingMethods.py` | Heuristic + ML seed selectors. |
-| `ExpandWhenStuck.py` | `graph_match_percolation` matcher. |
-| `FeatureEngineering/data.py` | Feature extraction + dataset generation. |
-| `FeatureEngineering/dataset_cache.py` | Disk cache for the training dataset (`build_training_dataset`, `load_training_dataset`); one fingerprinted `.pkl` per graph generator under `data/feature_cache/`. |
-| `FeatureEngineering/model.py` | Estimator-agnostic training / cross-validation (`train_model`, `cross_validate_model`, `compute_feature_importance`) + `predict_seed_score`. |
-| `FeatureEngineering/models/` | One module per concrete model — `RandomForest.py` (`make_random_forest`), `HistGradientBoosting.py` (`make_hist_gradient_boosting`), `Ridge.py` (`make_ridge`), `KNN.py` (`make_knn`, `knn_k_sweep`). |
-| `utils/SeedQuality.py` | Seed-quality metrics. |
-| `utils/Plotting.py` | `plot_results` (mean +/- 95% CI vs seed count), `format_for_plotting`, histograms. |
+| `test_seeding.py` | Driver (`__main__` above) + `compare_seeding`, `analyze_seed_count_distributions`, `run_grouped_ranking_experiment`. |
+| `ExpandWhenStuck.py` | `graph_match_percolation(G1, G2, partial_match) -> perm` -- the matcher. **Do not modify unless asked.** |
+| `utils/Graphs.py` | Correlated pair generators, each `() -> (G1, G2_shuffled, optimal_permutation)`: `gen_ER_graphs`, `gen_IER_graphs` / `IERGraphs(beta_a, beta_b)` (callable class for beta sweeps), `gen_PAPER_graphs`, `gen_SBM_graphs`, `gen_correlated_powerlaw_graphs`. |
+| `utils/SeedingMethods.py` | Seed selectors `(G1, G2, n_seeds, optimal_permutation) -> (seeds_G1, seeds_G2)`. Heuristic baselines (`random_seeds`, `highest_degree_seeds`, `betweenness_seeds`, ...) and ML-driven ones (`rf_random_seeds`, `rf_greedy_seeds`, `RFHillClimber`). Most are not currently called -- **kept deliberately as future comparison baselines; do not delete or edit.** |
+| `Experiments.py` | `build_jobs` (deterministic per-job seeds), `run_parallel` (the shared `Pool(N_PROCS)` driver; broadcasts `model` to workers once), `run_experiments` (live trials -> scores grouped by name), `set_shared_model` / `get_worker_model`. |
+| `FeatureEngineering/data.py` | Feature extraction (`compute_seed_features`, `compute_whole_graph_features`, `compute_single_graph_seed_features` + helpers) and grouped dataset generation. `FEATURE_SCHEMA_VERSION` (currently 6) is part of the cache fingerprint -- bump it whenever features change. |
+| `FeatureEngineering/dataset_cache.py` | `build_grouped_training_dataset` / `load_grouped_training_dataset`; one `<generator>__<fingerprint>.pkl` + `.meta.json` per generator in `data/feature_cache/`. |
+| `FeatureEngineering/model.py` | Estimator-agnostic `train_model`, `cross_validate_model`, `compute_feature_importance`, `make_classification_labels`, `predict_seed_score` (used by the ML seeders). `estimator=None` -> default RandomForest. |
+| `FeatureEngineering/ranking_eval.py` | `cross_validate_ranking` + `_rank_metrics` (top1 accuracy, regret). Always splits by `graph_id`. |
+| `FeatureEngineering/models/` | One module per model, each exposing a `make_*` builder: `RandomForest` (`make_random_forest` -- regularised default; `make_random_forest_classifier`), `HistGradientBoosting`, `Ridge` (scaled), `KNN` (scaled; plus `knn_k_sweep`). Add new models as sibling modules. |
+| `utils/Plotting.py` | All plots. `_save_and_close` saves PNGs to `outputs/<timestamp>/` when `config.SAVE_PLOTS` is True. |
+| `config.py` | Constants: graph sizes (400 nodes for ER/IER/power-law/PAPER, 3x200 SBM), edge probs, `rho`s, IER Beta params, `SEED_COUNTS = [3,6,9,12,16,20,25,30]`, `TRIALS_PER_SEED_NUMBER = 25`, `N_PROCS`, `BASE_SEED = 1234`, `SUCCESS_THRESHOLD` / `FAIL_THRESHOLD`. |
+| `outputs/labelled_outputs/` | Curated past results (seed-count distributions per generator, IER beta sweep, etc.). Unlabelled `outputs/<timestamp>/` dirs are per-run dumps. |
+| `SeedGNN/` | Third-party clone (gitignored), not project code. |
+
+## Features
+
+Computed in `compute_seed_features` -- **from G1 only for anything
+seed-related**, since at selection time only the G1 seed vertices are chosen
+(their G2 matches are revealed afterward). Whole-graph stats of G1 and G2 and
+their `|G1 - G2|` differences are allowed (both graphs are observed). Seed-set
+features: degree stats, neighbor / two-hop stats, clustering, pairwise seed
+distances, exposure, distance-to-nearest-seed coverage, coverage entropy,
+seed-signature entropy / Jaccard. `num_seeds` is *not* a feature (dropped in
+schema v3; datasets use a single seed count). Never add features that use
+`optimal_permutation` or seed positions in G2 -- that is leakage.
+
+Default RandomForest is regularised (`min_samples_leaf=50`, `max_features="sqrt"`):
+sklearn defaults overfit (train R^2 ~0.91 vs CV ~0.24 on PAPER); ranking regret
+improved PAPER 0.126 -> 0.118, ER 0.383 -> 0.371. Old results used
+`min_samples_leaf=1, max_features=1.0`.
+
+Training seed count per generator is chosen near the matcher's critical
+transition (mean match_ratio ~ 0.5): ER 9, PAPER 9, IER beta_b 10:8, 20:10,
+30:13, 40:14, 60:22, 100:50.
 
 ## Running
 
+**Use the `ML-Seeding` conda env, not bare `python`.** Bare `python` on PATH is
+a standalone 3.13 with pandas 3.x, which violates `requirements.txt`
+(`pandas>=2.0,<3.0`) and writes cache pickles the real env (pandas 2.3.3)
+cannot read. From Bash:
+
 ```bash
-pip install -r requirements.txt        # needs numpy, scikit-learn, networkx, graspologic, pandas, matplotlib, scipy, joblib
-python test_seeding.py                 # edit the __main__ block first to select an experiment
+"/c/Users/chito/anaconda3/envs/ML-Seeding/python.exe" test_seeding.py
 ```
 
-Runs trials across `Pool(N_PROCS)`. The model is trained in-memory in
-`__main__` and broadcast to the workers; only the feature dataset is cached
-(`data/feature_cache/`), never the model. Heavy run: on a cache miss (e.g.
-after a `FEATURE_SCHEMA_VERSION` bump) the grouped dataset is regenerated --
-1000 graphs x 20 seed sets = 20000 percolation-matcher runs.
-
-**Use the `ML-Seeding` conda environment, not the bare `python` on PATH.** This
-machine has multiple Pythons; the bare `python`/`python.exe` on PATH resolves to
-a standalone Python 3.13 with pandas 3.0.x, which violates this repo's pin
-(`pandas>=2.0,<3.0`, `requirements.txt`) and writes cache pickles the project's
-actual environment (conda env `ML-Seeding`, pandas 2.3.3, at
-`C:\Users\chito\anaconda3\envs\ML-Seeding`) cannot read back
-(`NotImplementedError` unpickling the DataFrame's column index -- pandas 3.0
-changed the default string dtype). Always invoke scripts that touch
-`data/feature_cache/` with that env's interpreter explicitly, e.g.
-`"/c/Users/chito/anaconda3/envs/ML-Seeding/python.exe" test_seeding.py` from
-Bash, or activate the env first.
+Edit the settings / `RUN_*` flags in `__main__` first. Caches exist for the
+grouped datasets of ER, PAPER and IER beta_b in {10, 20, 30, 40, 60, 100}
+(1000 x 20 at the seed counts above); a cache miss means ~20000 matcher runs.
 
 ## Conventions & gotchas
 
-- Seeding funcs and algorithms are passed as **function objects**; results are
-  keyed by `func.__name__`. Callable classes (e.g. `RFHillClimber`) set
-  `__name__` explicitly so plotting/grouping works.
-- Graphs are passed around as **dense numpy adjacency matrices**; feature code and
-  some seeders convert to `networkx` via `nx.from_numpy_array`.
-- Multiprocessing is used everywhere heavy — keep worker functions top-level and
-  picklable. Everything runs through `Experiments.run_parallel`. The RF model is
-  passed as `run_parallel(model=...)` and handed to each worker once by the
-  `Pool` initializer (`Experiments.WORKER_MODEL`); seeding methods read it with
-  `get_worker_model()`. For the non-parallel `*_sequential` paths, `model=` is
-  applied via `set_shared_model()` in the main process.
-- Reproducible sweeps: `build_jobs` derives an independent per-job seed from
-  `config.BASE_SEED`, and each worker calls `np.random.seed(job["seed"])` before
-  the trial. A sweep gives identical results regardless of `N_PROCS` or pool
-  scheduling. Changing `n_trials` / seed counts / job order reshuffles which seed
-  a given trial gets.
-- `match_ratio` counts vertices the matcher left unmatched (`perm[i] == -1`) as
-  wrong, so it is a strict recovery fraction.
+- Graphs are **dense numpy adjacency matrices**; feature code converts to
+  networkx via `nx.from_numpy_array`.
+- Seeding funcs / algorithms / generators are passed as **function objects**
+  and keyed by `__name__`. Callable classes (`IERGraphs`, `RFHillClimber`) set
+  `__name__` explicitly. `IERGraphs` also sets `base_name` + `graph_params` so
+  the cache fingerprints its beta values.
+- Everything heavy goes through `Experiments.run_parallel`; worker functions
+  must be top-level and picklable. ML seeders read the model via
+  `get_rf_model()` / `get_worker_model()`, set by the Pool initializer from
+  `run_parallel(model=...)`. Models are trained fresh each run and never saved
+  to disk -- only feature datasets are cached.
+- Reproducibility: `build_jobs` derives a per-job seed from `BASE_SEED`; each
+  worker calls `np.random.seed(job["seed"])`. Results don't depend on
+  `N_PROCS`, but changing graph counts / seed counts / job order reshuffles
+  which seed a trial gets.
+- Cache fingerprints come from `grouped_dataset_metadata` (generator + its
+  config constants, seeding/algorithm names, seed counts, n_graphs,
+  k_seed_sets, BASE_SEED, FEATURE_SCHEMA_VERSION). Changing what goes into it
+  orphans existing caches -- avoid unless intended.
+- `match_ratio = mean(perm == optimal_permutation)`; unmatched vertices
+  (`perm[i] == -1`) count as wrong.
+- Any train/test split must be **by `graph_id`** (GroupKFold /
+  GroupShuffleSplit): rows of one graph share its whole-graph features, so a
+  row-level split leaks.
 
 ## Rules for working on this project
 
-- The primary research question is seed selection for the percolation
-  graph-matching algorithm.
-- Do not modify the percolation algorithm itself unless explicitly asked.
+- Do not modify the percolation algorithm unless explicitly asked.
+- Do not modify `utils/SeedingMethods.py` -- its methods are future baselines.
 - Do not silently change experimental methodology or evaluation criteria.
-- Preserve reproducibility when adding experiments.
-- Before implementing a substantial new experiment, explain the proposed
-  experimental design and assumptions.
+- Preserve reproducibility and the ability to reproduce previous results.
 - Avoid data leakage between training and test graphs.
-- When modifying an existing experiment, preserve the ability to reproduce
-  previous results unless explicitly asked otherwise.
+- Before implementing a substantial new experiment, explain the proposed
+  design and assumptions first.
 - Prefer small, isolated changes over broad refactors.
-- Do not delete existing experiment code or results without explicit
-  permission.
+- Do not delete experiment code or results without explicit permission.
 - When debugging, diagnose the root cause before making unrelated changes.

@@ -1,9 +1,4 @@
-"""
-KNN estimator for the match-ratio predictor, plus its neighbour-count sweep.
-
-Everything KNN-specific lives here so model.py stays estimator-agnostic and new
-model types can be added as sibling modules under FeatureEngineering/models/.
-"""
+"""KNN regressor builder and neighbour-count sweep."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -15,12 +10,7 @@ from FeatureEngineering.model import cross_validate_model
 
 
 def make_knn(n_neighbors=10, weights="distance", **kwargs):
-    """
-    KNeighborsRegressor behind a StandardScaler. KNN is distance-based and the
-    seed features span very different scales (raw counts vs ratios vs degrees),
-    so unscaled KNN would be dominated by a few large-magnitude columns. The
-    scaler is fit inside each CV fold, so there is no train/test leakage.
-    """
+    """StandardScaler + KNeighborsRegressor."""
     return Pipeline([
         ("scale", StandardScaler()),
         ("knn", KNeighborsRegressor(
@@ -37,33 +27,9 @@ def knn_k_sweep(
     show=True,
 ):
     """
-    Cross-validate a KNN match-ratio regressor across neighbour counts and plot
-    predictive accuracy vs. k.
-
-    Every k is scored on the same folds (cross_validate_model fixes the KFold
-    random_state), so differences along the curve reflect k, not fold luck. KNN
-    is standardised inside make_knn's pipeline and refit per fold -> no leakage.
-    Distance-weighted KNN has train R^2 ~ 1 by construction, so only the
-    cross-validated (test) score is meaningful; that is what is plotted.
-
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        Cached feature dataset (feature columns + 'match_ratio').
-    k_values : iterable of int
-        Neighbour counts to evaluate.
-    weights : iterable of {"uniform", "distance"}
-        One curve per weighting scheme.
-    n_splits : int
-        Folds per k. Raise to 10 (or switch to RepeatedKFold) if the curve looks
-        jagged.
-    show : bool
-        Draw the matplotlib figure.
-
-    Returns
-    -------
-    pandas.DataFrame
-        One row per (weights, k): r2_mean, r2_std, rmse_mean.
+    CV R^2 / RMSE of make_knn for each k and weighting scheme; prints the
+    best k per scheme and plots the curves if show=True.
+    Returns a DataFrame with one row per (weights, k).
     """
     k_values = list(k_values)
     weights = list(weights)
