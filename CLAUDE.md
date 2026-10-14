@@ -22,8 +22,8 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
 ## Pipeline (what `python test_seeding.py` runs)
 
 `__main__` in `test_seeding.py` is the driver. Settings at its top:
-`GRAPH_GEN_FUNCS` (currently `[IERGraphs(beta_b=100)]`), `TRAINING_SEED_NUMS`
-(currently `[50]`), `N_GRAPHS = 1000`, `K_SEED_SETS = 20`, `TASK`, `LABEL`, `ESTIMATOR`.
+`GRAPH_GEN_FUNCS` (currently `[gen_PAPER_graphs]`), `TRAINING_SEED_NUMS`
+(currently `[12]`), `N_GRAPHS = 1000`, `K_SEED_SETS = 20`, `TASK`, `LABEL`, `ESTIMATOR`.
 
 1. **Grouped dataset**: `FeatureEngineering/dataset_cache.py ::
    build_grouped_training_dataset`. N_GRAPHS graph pairs x K_SEED_SETS
@@ -66,8 +66,8 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
 | File | Role |
 |---|---|
 | `test_seeding.py` | Driver (`__main__` above) + `compare_seeding`, `analyze_seed_count_distributions`, `run_grouped_ranking_experiment`. |
-| `ExpandWhenStuck.py` | `graph_match_percolation(G1, G2, partial_match) -> perm` -- the matcher. **Do not modify unless asked.** |
-| `utils/Graphs.py` | Correlated pair generators, each `() -> (G1, G2_shuffled, optimal_permutation)`: `gen_ER_graphs`, `gen_IER_graphs` / `IERGraphs(beta_a, beta_b)` (callable class for beta sweeps), `gen_chung_lu_graphs` (Chung-Lu + ER term `p`; `p=0` = plain Chung-Lu), `gen_SBM_graphs`. |
+| `ExpandWhenStuck.py` | `graph_match_percolation(G1, G2, partial_match) -> perm` -- the matcher. **Do not modify unless asked.** Round 1 matches Algorithm 3 of Kazemi et al. (VLDB 2015) exactly; the expand-when-stuck rounds deviate: no used-pair set Z (pairs re-spread marks), candidates = all score-1 pairs, different stop rule (checked in `investigations/expand_when_stuck_check.py`). Also stores the `-n*n` mask in int16, which wraps (fine for n = 400 / 600; breaks for e.g. n = 256 or 362). |
+| `utils/Graphs.py` | Correlated pair generators, each `() -> (G1, G2_shuffled, optimal_permutation)`: `gen_ER_graphs` / `ERGraphs(p, rho)` (callable class, e.g. sparse ER p=0.01), `gen_IER_graphs` / `IERGraphs(beta_a, beta_b)` (callable class for beta sweeps), `gen_chung_lu_graphs` (Chung-Lu + ER term `p`; `p=0` = plain Chung-Lu), `gen_SBM_graphs`, `gen_PAPER_graphs` (shared preferential-attachment tree, weight `alpha + beta*degree`, plus rho-correlated ER(p) noise; `PAPER_*` config, tuned to p=0.005, rho=0.6, mean degree ~4; sweep in `investigations/paper_tuning.py`). |
 | `utils/SeedingMethods.py` | Seed selectors `(G1, G2, n_seeds, optimal_permutation) -> (seeds_G1, seeds_G2)`. Heuristic baselines (`random_seeds`, `highest_degree_seeds`, `betweenness_seeds`, ...) and ML-driven ones (`rf_random_seeds`, `rf_greedy_seeds`, `RFHillClimber`). Most are not currently called -- **kept deliberately as future comparison baselines; do not delete or edit.** |
 | `Experiments.py` | `build_jobs` (deterministic per-job seeds), `run_parallel` (the shared `Pool(N_PROCS)` driver; broadcasts `model` to workers once), `run_experiments` (live trials -> scores grouped by name), `set_shared_model` / `get_worker_model`. |
 | `FeatureEngineering/data.py` | Feature extraction (`compute_seed_features`, `compute_whole_graph_features`, `compute_single_graph_seed_features` + helpers) and grouped dataset generation. `FEATURE_SCHEMA_VERSION` (currently 6) is part of the cache fingerprint -- bump it whenever features change. |
@@ -76,11 +76,16 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
 | `FeatureEngineering/ranking_eval.py` | `cross_validate_ranking` + `_rank_metrics` (top1 accuracy, regret). Always splits by `graph_id`. |
 | `FeatureEngineering/models/` | One module per model, each exposing a `make_*` builder: `RandomForest` (`make_random_forest` -- regularised default; `make_random_forest_classifier`), `HistGradientBoosting`, `Ridge` (scaled), `KNN` (scaled; plus `knn_k_sweep`). Add new models as sibling modules. |
 | `utils/Plotting.py` | All plots. `_save_and_close` saves PNGs to `outputs/<timestamp>/` when `config.SAVE_PLOTS` is True. |
-| `config.py` | Constants: graph sizes (400 nodes for ER/IER/Chung-Lu, 3x200 SBM), edge probs, `rho`s, IER Beta params, Chung-Lu `CL_*` params, `SEED_COUNTS = [3,6,9,12,16,20,25,30]`, `TRIALS_PER_SEED_NUMBER = 25`, `N_PROCS`, `BASE_SEED = 1234`, `SUCCESS_THRESHOLD` / `FAIL_THRESHOLD`. |
+| `config.py` | Constants: graph sizes (400 nodes for ER/IER/Chung-Lu, 3x200 SBM), edge probs, `rho`s, IER Beta params, Chung-Lu `CL_*` params, PAPER `PAPER_*` params (400 nodes), `SEED_COUNTS = [3,6,9,12,16,20,25,30]`, `TRIALS_PER_SEED_NUMBER = 25`, `N_PROCS`, `BASE_SEED = 1234`, `SUCCESS_THRESHOLD` / `FAIL_THRESHOLD`. |
+| `investigations/` | One-off analyses, run as `python -m investigations.<name>` from the root: `percolation_dynamics` (traced matcher copy; round-1 coverage / rounds / precision-by-round plots per generator), `er_bimodality` (why ER outcomes are all-or-nothing), `paper_tuning` (PAPER p / rho sweep), `expand_when_stuck_check` (repo matcher vs a verified paper-faithful Algorithm 3 vs round 1 only). Diagnostics only, not features. |
 | `outputs/labelled_outputs/` | Curated past results (seed-count distributions per generator, IER beta sweep, etc.). Unlabelled `outputs/<timestamp>/` dirs are per-run dumps. |
 | `SeedGNN/` | Third-party clone (gitignored), not project code. |
 
 ## Features
+
+**Notation:** G1, G2 = the two graphs; S1, S2 = the seed sets in each (S2 = the
+true partners of S1). The research question is whether a model can pick better
+S1 **without knowing S2**: it may use G1, G2 and S1, never S2 or the true permutation.
 
 Computed in `compute_seed_features` -- **from G1 only for anything
 seed-related**, since at selection time only the G1 seed vertices are chosen
@@ -97,12 +102,13 @@ sklearn defaults overfit (train R^2 ~0.91 vs CV ~0.24 on PAPER); ranking regret
 improved PAPER 0.126 -> 0.118, ER 0.383 -> 0.371. Old results used
 `min_samples_leaf=1, max_features=1.0`.
 
-Training seed count per generator is chosen near the matcher's critical
-transition (mean match_ratio ~ 0.5): ER 9, IER beta_b 10:8, 20:10, 30:13,
-40:14, 60:22, 100:50. Chung-Lu: 9 was chosen on the pre-fix generator (below);
-re-sweep before relying on it.
+Training seed count per generator = the swept seed count whose mean
+match_ratio is closest to 0.5 (keep this rule consistent): ER 9, Chung-Lu 22
+(mean 0.511; sweep in labelled_outputs/.../ChungLu/), IER beta_b 10:8, 20:10,
+30:13, 40:14, 60:22, 100:50, sparse ER (p=0.01) 50, PAPER (p=0.005, rho=0.6) 12. Old PAPER results used 9 seeds for a different
+reason (seed choice explained the most within-graph variance there).
 
-**"PAPER" = old name for Chung-Lu.** Results labelled PAPER (incl. the RF
+**Old "PAPER" results = Chung-Lu, not the current `gen_PAPER_graphs`.** Results labelled PAPER (incl. the RF
 numbers above and `outputs/labelled_outputs/.../PAPER/`) came from
 `gen_PAPER_graphs`, replaced by `gen_chung_lu_graphs` in Oct 2026. The old
 version had a bug: it rescaled *all* weights whenever max(w)^2 > sum(w) (a
@@ -123,7 +129,8 @@ cannot read. From Bash:
 
 Edit the settings / `RUN_*` flags in `__main__` first. Caches exist for the
 grouped datasets of ER and IER beta_b in {10, 20, 30, 40, 60, 100}
-(Chung-Lu needs regenerating after the fix)
+Chung-Lu at 22 seeds (regenerated after the fix), and the new PAPER
+(`gen_PAPER_graphs`) at 12 seeds (mean match_ratio 0.520)
 (1000 x 20 at the seed counts above); a cache miss means ~20000 matcher runs.
 
 ## Conventions & gotchas

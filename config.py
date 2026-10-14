@@ -31,6 +31,14 @@ CL_PARETO_SHAPE = 2.5
 CL_EDGE_PROBABILITY = .001
 CL_RHO = .8
 
+# PAPER Constants (gen_PAPER_graphs): shared preferential-attachment tree + correlated ER noise.
+# Attachment weight = PAPER_ALPHA + PAPER_BETA * degree; PAPER_RHO correlates only the ER edges.
+N_PAPER_NODES = 400
+PAPER_ALPHA = 0.0
+PAPER_BETA = 1.0
+PAPER_EDGE_PROBABILITY = .005
+PAPER_RHO = .6
+
 #Experiment Constants
 TRIALS_PER_SEED_NUMBER = 25
 SEED_COUNTS = [3,6,9,12,16,20,25,30]

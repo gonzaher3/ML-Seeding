@@ -25,6 +25,24 @@ def gen_ER_graphs(n=N_ER_NODES, p=EDGE_PROBABILITY, rho=ER_RHO, directed=False, 
     
     return G1, G2_shuffled, optimal_permutation
 
+
+class ERGraphs:
+    """
+    gen_ER_graphs with p and rho fixed (e.g. a sparse ER), picklable for the
+    worker pool. Named e.g. "gen_ER_graphs_p0.01_rho0.6"; see IERGraphs.
+    """
+
+    base_name = "gen_ER_graphs"
+
+    def __init__(self, p=EDGE_PROBABILITY, rho=ER_RHO):
+        self.p = p
+        self.rho = rho
+        self.__name__ = f"gen_ER_graphs_p{p:g}_rho{rho:g}"
+        self.graph_params = {"EDGE_PROBABILITY": p, "ER_RHO": rho}
+
+    def __call__(self):
+        return gen_ER_graphs(p=self.p, rho=self.rho)
+
 def gen_IER_graphs(n=N_IER_NODES, rho=IER_RHO, beta_a=IER_BETA_A, beta_b=IER_BETA_B, directed=False, loops=False):
     """
     Generates a pair of correlated inhomogeneous Erdős-Rényi graphs (G1, G2).
@@ -122,6 +140,42 @@ def gen_chung_lu_graphs(n=N_CL_NODES, pareto_shape=CL_PARETO_SHAPE, p=CL_EDGE_PR
     G1, G2 = sample_edges_corr(P, corr_mat, directed=directed, loops=loops)
 
     # 5. Shuffle G2 to simulate an actual graph matching problem
+    shuffle_perm = np.random.permutation(n)
+    G2_shuffled = G2[shuffle_perm][:, shuffle_perm]
+
+    # Compute unshuffling
+    optimal_permutation = np.argsort(shuffle_perm)
+
+    return G1, G2_shuffled, optimal_permutation
+
+def gen_PAPER_graphs(n=N_PAPER_NODES, alpha=PAPER_ALPHA, beta=PAPER_BETA, p=PAPER_EDGE_PROBABILITY, rho=PAPER_RHO):
+    """
+    Generates a pair of correlated PAPER graphs (preferential attachment plus
+    Erdős-Rényi): G1 and G2 share one preferential-attachment tree, and each
+    adds its own rho-correlated ER(p) edges on top.
+    Each new vertex attaches to one earlier vertex with weight alpha + beta * degree.
+    """
+    # 1. Grow the shared preferential-attachment tree
+    tree = np.zeros((n, n), dtype=int)
+    degrees = np.zeros(n, dtype=int)
+    for vertex in range(1, n):
+        weights = alpha + beta * degrees[:vertex]
+        if weights.sum() > 0:
+            parent = np.random.choice(vertex, p=weights / weights.sum())
+        else:
+            parent = 0  # vertex 1 with alpha = 0: the only choice is vertex 0
+        tree[vertex, parent] = tree[parent, vertex] = 1
+        degrees[vertex] = 1
+        degrees[parent] += 1
+
+    # 2. Sample two correlated ER noise graphs
+    ER1, ER2 = er_corr(n, p, rho, directed=False, loops=False)
+
+    # 3. Union each noise graph with the shared tree
+    G1 = np.maximum(tree, ER1)
+    G2 = np.maximum(tree, ER2)
+
+    # 4. Shuffle G2 to simulate an actual graph matching problem
     shuffle_perm = np.random.permutation(n)
     G2_shuffled = G2[shuffle_perm][:, shuffle_perm]
 
