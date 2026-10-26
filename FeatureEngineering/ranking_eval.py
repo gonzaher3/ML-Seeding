@@ -125,7 +125,13 @@ def cross_validate_ranking(
             y_train = y_true.iloc[train_idx]
 
         model = clone(_resolve_estimator(estimator, random_state))
-        model.fit(X_train, y_train)
+        if getattr(model, "needs_groups", False):
+            # Rankers (e.g. LambdaMART) need each row's graph_id.
+            if label_column:
+                raise ValueError("label_column drops rows; not supported for rankers")
+            model.fit(X_train, y_train, groups=groups.iloc[train_idx].values)
+        else:
+            model.fit(X_train, y_train)
 
         predictions = _score(model, X_test)
         oof_predictions[test_idx] = predictions

@@ -34,13 +34,13 @@ SWEEP_CONFIGS = [(leaf, mf) for leaf in [1, 10, 50, 200] for mf in ["sqrt", 1.0]
 
 
 def load_datasets():
-    """(short name, df) for every v6 1000x20 cache, skipping the old PAPER."""
+    """(short name, df) for every v6 1000x20 cache, skipping the old PAPER and traced caches."""
     for meta_path in sorted(glob.glob(os.path.join(CACHE_DIR, "*.meta.json"))):
         with open(meta_path) as f:
             meta = json.load(f)
         if meta.get("feature_schema_version") != "6" or meta.get("n_graphs") != 1000:
             continue
-        if "PPR_ALPHA" in meta["graph_params"]:
+        if "PPR_ALPHA" in meta["graph_params"] or meta.get("traced"):
             continue
         name = os.path.basename(meta_path).split("__")[0].replace("gen_", "").replace("_graphs", "")
         yield name, meta["seed_nums"][0], pd.read_pickle(meta_path.replace(".meta.json", ".pkl"))
