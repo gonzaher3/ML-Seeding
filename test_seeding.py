@@ -78,18 +78,20 @@ def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="n
     )
 
 
-def run_grouped_ranking_experiment(df, estimator=None, label_column=None, target_column="match_ratio"):
+def run_grouped_ranking_experiment(df, estimator=None, label_column=None, target_column="match_ratio", score_column=None):
     """
     Graph-level 5-fold CV of how well `estimator` picks the best seed set on
     each held-out graph. Prints top1 accuracy and regret vs chance / random pick.
 
     label_column="match_success" trains a classifier on success/fail labels;
-    None trains on target_column. Scoring uses target_column (top1 / regret
-    are the same for match_ratio and match_ratio_centered).
+    None trains on target_column. Scoring uses score_column if given (e.g.
+    match_ratio for round-1 labels), else target_column (top1 / regret are the
+    same for match_ratio and match_ratio_centered).
     """
     print(f"\nGrouped ranking, graph-level 5-fold CV ({df['graph_id'].nunique()} graphs):")
     cv_metrics = cross_validate_ranking(
-        df, estimator, target_column=target_column, label_column=label_column, n_splits=5
+        df, estimator, target_column=target_column, label_column=label_column, n_splits=5,
+        score_column=score_column,
     )
     print(
         f"   top1_accuracy = {cv_metrics['top1_accuracy_mean']:.3f} "
@@ -115,6 +117,9 @@ if __name__ == "__main__":
     ALGORITHMS = [graph_match_percolation]
     N_GRAPHS = 1000
     K_SEED_SETS = 20
+    # TRACED=True: traced dataset (same rows + round1_coverage / round1_correct /
+    # seeds / extra_* features), separate cache file. Needed for the round1 labels.
+    TRACED = False
 
     # Single seed count: the swept count with mean match_ratio closest to 0.5.
     # ER: 9, Chung-Lu: 22, PAPER: 12, IER beta_b 10:8, 20:10, 30:13, 40:14, 60:22, 100:50.
@@ -133,6 +138,7 @@ if __name__ == "__main__":
         n_graphs=N_GRAPHS,
         k_seed_sets=K_SEED_SETS,
         overwrite=False,
+        traced=TRACED,
     )
     GROUP_COLUMN = "graph_id"
 
@@ -224,6 +230,8 @@ if __name__ == "__main__":
     # LABEL = y (see FeatureEngineering.model.make_target): "match_ratio",
     # "centered" (match_ratio - graph mean), or "success_fail" (classification only).
     # Use match_ratio for Chung-Lu (too few successes for success_fail).
+    # "round1" / "round1_centered" (needs TRACED=True): train on round-1 coverage;
+    # ranking is still scored on match_ratio.
     TASK = "regression"
     LABEL = "centered"
 
@@ -296,13 +304,16 @@ if __name__ == "__main__":
     RUN_RANKING_EVAL = True
     if RUN_RANKING_EVAL:
         # success_fail labels only the training folds; test folds keep every
-        # seed set and are scored on match_ratio. Other labels use train_df as is.
+        # seed set and are scored on match_ratio. Other labels use train_df as is;
+        # round1 labels are scored on match_ratio too.
         if LABEL == "success_fail":
             rank_df, rank_target, label_column = df, "match_ratio", "match_success"
         else:
             rank_df, rank_target, label_column = train_df, TARGET_COLUMN, None
+        score_column = "match_ratio" if LABEL.startswith("round1") else None
         cv_rank = run_grouped_ranking_experiment(
-            rank_df, ESTIMATOR, label_column=label_column, target_column=rank_target
+            rank_df, ESTIMATOR, label_column=label_column, target_column=rank_target,
+            score_column=score_column,
         )
 
         # Out-of-fold predicted vs true score (all rows + within-graph).

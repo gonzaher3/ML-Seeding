@@ -44,7 +44,9 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
    **LABEL** picks y via `model.make_target`: `"match_ratio"`, `"centered"`
    (match_ratio minus its graph's mean -- learns only within-graph differences),
    or `"success_fail"` (>= 0.9 / <= 0.1, middle dropped; classification only;
-   empty on IER beta_b=100). New labels = new branches in `make_target`.
+   empty on IER beta_b=100), or `"round1"` / `"round1_centered"` (round-1
+   coverage; needs `TRACED = True`; ranking still scored on match_ratio via
+   `score_column`). New labels = new branches in `make_target`.
 5. **`cross_validate_model`**: 5-fold GroupKFold by `graph_id`, prints R^2/RMSE
    (or accuracy/F1/AUC).
 6. **`train_model`**: one 80/20 graph-level split; prints holdout metrics and top
@@ -70,14 +72,16 @@ dependency only for its graph *generators* (`er_corr`, `sbm_corr`,
 | `utils/Graphs.py` | Correlated pair generators, each `() -> (G1, G2_shuffled, optimal_permutation)`: `gen_ER_graphs` / `ERGraphs(p, rho)` (callable class, e.g. sparse ER p=0.01), `gen_IER_graphs` / `IERGraphs(beta_a, beta_b)` (callable class for beta sweeps), `gen_chung_lu_graphs` (Chung-Lu + ER term `p`; `p=0` = plain Chung-Lu), `gen_SBM_graphs`, `gen_PAPER_graphs` (shared preferential-attachment tree, weight `alpha + beta*degree`, plus rho-correlated ER(p) noise; `PAPER_*` config, tuned to p=0.005, rho=0.6, mean degree ~4; sweep in `investigations/paper_tuning.py`). |
 | `utils/SeedingMethods.py` | Seed selectors `(G1, G2, n_seeds, optimal_permutation) -> (seeds_G1, seeds_G2)`. Heuristic baselines (`random_seeds`, `highest_degree_seeds`, `betweenness_seeds`, ...) and ML-driven ones (`rf_random_seeds`, `rf_greedy_seeds`, `RFHillClimber`). Most are not currently called -- **kept deliberately as future comparison baselines; do not delete or edit.** |
 | `Experiments.py` | `build_jobs` (deterministic per-job seeds), `run_parallel` (the shared `Pool(N_PROCS)` driver; broadcasts `model` to workers once), `run_experiments` (live trials -> scores grouped by name), `set_shared_model` / `get_worker_model`. |
-| `FeatureEngineering/data.py` | Feature extraction (`compute_seed_features`, `compute_whole_graph_features`, `compute_single_graph_seed_features` + helpers) and grouped dataset generation. `FEATURE_SCHEMA_VERSION` (currently 6) is part of the cache fingerprint -- bump it whenever features change. |
-| `FeatureEngineering/dataset_cache.py` | `build_grouped_training_dataset` / `load_grouped_training_dataset`; one `<generator>__<fingerprint>.pkl` + `.meta.json` per generator in `data/feature_cache/`. |
-| `FeatureEngineering/model.py` | Estimator-agnostic `train_model`, `cross_validate_model`, `compute_feature_importance`, `make_classification_labels`, `predict_seed_score` (used by the ML seeders). `estimator=None` -> default RandomForest. |
-| `FeatureEngineering/ranking_eval.py` | `cross_validate_ranking` + `_rank_metrics` (top1 accuracy, regret). Always splits by `graph_id`. |
+| `FeatureEngineering/data.py` | Feature extraction (`compute_seed_features`, `compute_whole_graph_features`, `compute_single_graph_seed_features` + helpers) and grouped dataset generation. `FEATURE_SCHEMA_VERSION` (currently 6) is part of the cache fingerprint -- bump it whenever features change. `generate_grouped_traced_dataset`: same jobs / rows via the traced matcher, plus `round1_coverage`, `round1_correct`, `seeds` (G1 seed vertices) and `extra_*` features. |
+| `FeatureEngineering/extra_features.py` | `extra_*` seed-set features (G1 + S1 only), stored only in traced datasets: strong-start / witness counts, Adamic-Adar, threshold-2 and -3 G1 cascades, reach (harmonic, 3-hop, signature uniqueness), crowding, links among likely early matches (W2 / W3, next_ge3), wasted seeds. `EXTRA_FEATURE_VERSION` (currently 1) is in the traced fingerprint -- bump it when they change. |
+| `FeatureEngineering/dataset_cache.py` | `build_grouped_training_dataset` / `load_grouped_training_dataset`; one `<generator>__<fingerprint>.pkl` + `.meta.json` per generator in `data/feature_cache/`. `traced=True` selects the traced dataset (own fingerprint; untraced fingerprints unchanged). |
+| `FeatureEngineering/model.py` | Estimator-agnostic `train_model`, `cross_validate_model`, `compute_feature_importance`, `make_classification_labels`, `predict_seed_score` (used by the ML seeders). `estimator=None` -> default RandomForest. `NON_FEATURE_COLUMNS` / `feature_frame`: labels, ids and bookkeeping never used as features. |
+| `FeatureEngineering/ranking_eval.py` | `cross_validate_ranking` + `_rank_metrics` (top1 accuracy, regret). Always splits by `graph_id`. `score_column` trains on one column and scores picks on another. |
+| `utils/TracedPercolation.py` | `traced_percolation` (copy of the matcher with identical logic and RNG calls, plus a per-match trace) and `round1_stats`. Used by traced datasets and investigations. |
 | `FeatureEngineering/models/` | One module per model, each exposing a `make_*` builder: `RandomForest` (`make_random_forest` -- regularised default; `make_random_forest_classifier`), `HistGradientBoosting`, `Ridge` (scaled), `KNN` (scaled; plus `knn_k_sweep`). Add new models as sibling modules. |
 | `utils/Plotting.py` | All plots. `_save_and_close` saves PNGs to `outputs/<timestamp>/` when `config.SAVE_PLOTS` is True. |
 | `config.py` | Constants: graph sizes (400 nodes for ER/IER/Chung-Lu, 3x200 SBM), edge probs, `rho`s, IER Beta params, Chung-Lu `CL_*` params, PAPER `PAPER_*` params (400 nodes), `SEED_COUNTS = [3,6,9,12,16,20,25,30]`, `TRIALS_PER_SEED_NUMBER = 25`, `N_PROCS`, `BASE_SEED = 1234`, `SUCCESS_THRESHOLD` / `FAIL_THRESHOLD`. |
-| `investigations/` | One-off analyses, run as `python -m investigations.<name>` from the root: `percolation_dynamics` (traced matcher copy; round-1 coverage / rounds / precision-by-round plots per generator), `er_bimodality` (why ER outcomes are all-or-nothing), `paper_tuning` (PAPER p / rho sweep), `expand_when_stuck_check` (repo matcher vs a verified paper-faithful Algorithm 3 vs round 1 only). Diagnostics only, not features. |
+| `investigations/` | One-off analyses, run as `python -m investigations.<name>` from the root: `percolation_dynamics` (traced matcher from `utils/TracedPercolation.py`; round-1 coverage / rounds / precision-by-round plots per generator), `er_bimodality` (why ER outcomes are all-or-nothing), `paper_tuning` (PAPER p / rho sweep), `expand_when_stuck_check` (repo matcher vs a verified paper-faithful Algorithm 3 vs round 1 only), `rf_hyperparam_sweep` (RF ranking accuracy, tree structure and hyperparameter sweep on all v6 caches; results in `outputs/labelled_outputs/rf_hyperparam_sweep/`), `round1_label` (round-1 coverage vs match_ratio as the training label, base vs extra features, on the traced datasets). Diagnostics only, not features. |
 | `outputs/labelled_outputs/` | Curated past results (seed-count distributions per generator, IER beta sweep, etc.). Unlabelled `outputs/<timestamp>/` dirs are per-run dumps. |
 | `SeedGNN/` | Third-party clone (gitignored), not project code. |
 
@@ -96,6 +100,9 @@ distances, exposure, distance-to-nearest-seed coverage, coverage entropy,
 seed-signature entropy / Jaccard. `num_seeds` is *not* a feature (dropped in
 schema v3; datasets use a single seed count). Never add features that use
 `optimal_permutation` or seed positions in G2 -- that is leakage.
+Traced datasets also carry `extra_*` features (see `extra_features.py`) and
+the labels `round1_coverage` / `round1_correct`, which use S2 and the true
+permutation: they are labels only, listed in `model.NON_FEATURE_COLUMNS`.
 
 Default RandomForest is regularised (`min_samples_leaf=50`, `max_features="sqrt"`):
 sklearn defaults overfit (train R^2 ~0.91 vs CV ~0.24 on PAPER); ranking regret
@@ -132,6 +139,8 @@ grouped datasets of ER and IER beta_b in {10, 20, 30, 40, 60, 100}
 Chung-Lu at 22 seeds (regenerated after the fix), and the new PAPER
 (`gen_PAPER_graphs`) at 12 seeds (mean match_ratio 0.520)
 (1000 x 20 at the seed counts above); a cache miss means ~20000 matcher runs.
+Traced caches (1000 x 20, same rows as the v6 caches): IER beta_b 30 (13),
+40 (14), 100 (50), PAPER (12).
 
 ## Conventions & gotchas
 
@@ -152,8 +161,12 @@ Chung-Lu at 22 seeds (regenerated after the fix), and the new PAPER
   which seed a trial gets.
 - Cache fingerprints come from `grouped_dataset_metadata` (generator + its
   config constants, seeding/algorithm names, seed counts, n_graphs,
-  k_seed_sets, BASE_SEED, FEATURE_SCHEMA_VERSION). Changing what goes into it
-  orphans existing caches -- avoid unless intended.
+  k_seed_sets, BASE_SEED, FEATURE_SCHEMA_VERSION; traced datasets add
+  `traced` + EXTRA_FEATURE_VERSION). Changing what goes into it orphans
+  existing caches -- avoid unless intended.
+- Model inputs = every column not in `model.NON_FEATURE_COLUMNS` (via
+  `feature_frame`). Add any new label / bookkeeping column there, or it
+  silently becomes a feature.
 - `match_ratio = mean(perm == optimal_permutation)`; unmatched vertices
   (`perm[i] == -1`) count as wrong.
 - Any train/test split must be **by `graph_id`** (GroupKFold /

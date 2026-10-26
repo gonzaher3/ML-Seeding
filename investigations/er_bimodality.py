@@ -19,8 +19,9 @@ from FeatureEngineering.data import build_grouped_jobs
 from utils.Graphs import gen_ER_graphs
 from utils.SeedingMethods import random_seeds
 from utils.Plotting import _get_run_dir, _save_and_close
+from utils.TracedPercolation import traced_percolation
 from investigations.percolation_dynamics import (
-    traced_percolation, N_GRAPHS, K_SEED_SETS, TOP_COLOR, BOTTOM_COLOR,
+    N_GRAPHS, K_SEED_SETS, TOP_COLOR, BOTTOM_COLOR,
 )
 
 N_SEEDS = 9

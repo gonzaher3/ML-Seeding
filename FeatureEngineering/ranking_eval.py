@@ -10,6 +10,7 @@ from sklearn.model_selection import GroupKFold
 from FeatureEngineering.model import (
     DEFAULT_RANDOM_STATE,
     _resolve_estimator,
+    feature_frame,
     make_classification_labels,
 )
 
@@ -80,6 +81,7 @@ def cross_validate_ranking(
     label_column=None,
     n_splits=5,
     random_state=DEFAULT_RANDOM_STATE,
+    score_column=None,
 ):
     """
     GroupKFold (by graph_id) ranking CV of estimator (default RandomForest).
@@ -90,12 +92,13 @@ def cross_validate_ranking(
     label_column (e.g. "match_success"): train a classifier on success/fail
     labels of the training folds only. Test folds keep every seed set and
     are always scored against the real match_ratio.
+
+    score_column (e.g. "match_ratio"): train a regressor on target_column but
+    score the picks on score_column (default: target_column).
     """
-    exclude = {target_column, group_column}
-    if label_column:
-        exclude.add(label_column)
-    X = df.drop(columns=[c for c in exclude if c in df.columns])
+    X = feature_frame(df, exclude=(target_column, group_column, label_column, score_column))
     y_true = df[target_column]
+    y_score = df[score_column] if score_column else y_true
     groups = df[group_column]
 
     splitter = GroupKFold(n_splits=n_splits)
@@ -106,7 +109,7 @@ def cross_validate_ranking(
     for train_idx, test_idx in splitter.split(X, y_true, groups):
 
         X_test = X.iloc[test_idx]
-        y_test_true = y_true.iloc[test_idx]
+        y_test_true = y_score.iloc[test_idx]
 
         if label_column:
             train_labeled = make_classification_labels(
@@ -115,7 +118,7 @@ def cross_validate_ranking(
                 label_column=label_column,
                 drop_target=False,
             )
-            X_train = train_labeled.drop(columns=[c for c in exclude if c in train_labeled.columns])
+            X_train = feature_frame(train_labeled, exclude=(target_column, group_column, label_column))
             y_train = train_labeled[label_column]
         else:
             X_train = X.iloc[train_idx]

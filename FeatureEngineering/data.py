@@ -2,6 +2,11 @@ import numpy as np
 import networkx as nx
 import pandas as pd
 from Experiments import build_jobs, run_parallel
+from ExpandWhenStuck import graph_match_percolation
+from utils.TracedPercolation import traced_percolation, round1_stats
+from FeatureEngineering.extra_features import (
+    EXTRA_PREFIX, compute_graph_context, compute_extra_seed_features,
+)
 
 
 # Part of the dataset cache fingerprint. Bump whenever the features change.
@@ -108,6 +113,101 @@ def run_grouped_feature_trial_wrapper(job):
     np.random.seed(job["seed"])
 
     rows = run_grouped_feature_trial(
+        job["graph_gen_func"],
+        job["seeding_func"],
+        job["seed_count"],
+        job["algorithm"],
+        job["k_seed_sets"],
+    )
+
+    for row in rows:
+        row["graph_id"] = job["index"]
+
+    return job["index"], rows
+
+
+def generate_grouped_traced_dataset(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets):
+    """
+    Like generate_grouped_feature_dataset (same jobs, graphs, seed sets and
+    match_ratio), but runs the traced matcher and adds round1_coverage,
+    round1_correct, the G1 seeds and the extra_* features.
+    """
+    jobs = build_grouped_jobs(
+        graph_gen_funcs,
+        seeding_funcs,
+        seed_nums,
+        algorithms,
+        n_graphs,
+        k_seed_sets,
+    )
+
+    rows_per_job = run_parallel(
+        jobs,
+        run_grouped_traced_trial_wrapper,
+        label="graphs",
+    )
+
+    flat_rows = [row for job_rows in rows_per_job for row in job_rows]
+
+    return pd.DataFrame(flat_rows)
+
+
+def run_grouped_traced_trial(graph_gen_func, seeding_func, n_seeds, algorithm, k_seed_sets):
+    """
+    run_grouped_feature_trial with the traced matcher (same RNG calls, so the
+    same rows), plus round-1 labels, seeds and extra features.
+    """
+    if algorithm is not graph_match_percolation:
+        raise ValueError("Traced datasets only support graph_match_percolation")
+
+    G1, G2_shuffled, optimal_perm = graph_gen_func()
+
+    G1_nx = nx.from_numpy_array(G1)
+    G2_nx = nx.from_numpy_array(G2_shuffled)
+
+    whole_graph_features, G1_clustering = compute_whole_graph_features(G1_nx, G2_nx)
+    ctx = compute_graph_context(G1)
+
+    rows = []
+
+    for _ in range(k_seed_sets):
+
+        seeds_G1, seeds_G2 = seeding_func(
+            G1,
+            G2_shuffled,
+            n_seeds,
+            optimal_perm
+        )
+
+        partial_match = np.column_stack(
+            (seeds_G1, seeds_G2)
+        )
+
+        predicted_perm, matches, _ = traced_percolation(
+            G1,
+            G2_shuffled,
+            partial_match
+        )
+
+        features = dict(whole_graph_features)
+        for key, value in compute_single_graph_seed_features(G1_nx, seeds_G1, G1_clustering).items():
+            features[f"G1_{key}"] = value
+        for key, value in compute_extra_seed_features(ctx, seeds_G1).items():
+            features[f"{EXTRA_PREFIX}{key}"] = value
+        features["match_ratio"] = np.mean(predicted_perm == optimal_perm)
+        features.update(round1_stats(matches, optimal_perm))
+        features["seeds"] = " ".join(str(int(s)) for s in seeds_G1)
+
+        rows.append(features)
+
+    return rows
+
+
+def run_grouped_traced_trial_wrapper(job):
+    """Seeds the RNG, runs the traced job, and tags its rows with graph_id = job index."""
+    np.random.seed(job["seed"])
+
+    rows = run_grouped_traced_trial(
         job["graph_gen_func"],
         job["seeding_func"],
         job["seed_count"],

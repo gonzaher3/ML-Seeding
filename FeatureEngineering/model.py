@@ -36,6 +36,25 @@ from config import SUCCESS_THRESHOLD, FAIL_THRESHOLD
 DEFAULT_RANDOM_STATE = 42
 DEFAULT_TARGET = "match_ratio"
 
+# Columns that are labels, ids or bookkeeping -- never model inputs.
+# round1_* come from the traced matcher (they use S2 and the true permutation).
+NON_FEATURE_COLUMNS = (
+    "match_ratio",
+    "match_ratio_centered",
+    "match_success",
+    "round1_coverage",
+    "round1_coverage_centered",
+    "round1_correct",
+    "seeds",
+    "graph_id",
+)
+
+
+def feature_frame(df, exclude=()):
+    """df without NON_FEATURE_COLUMNS and any extra `exclude` columns."""
+    drop = set(NON_FEATURE_COLUMNS) | {c for c in exclude if c is not None}
+    return df.drop(columns=[c for c in df.columns if c in drop])
+
 
 # --------------------------------------------------------------------------- #
 # Training / evaluation
@@ -122,6 +141,8 @@ def make_target(df, label, group_column="graph_id"):
       "match_ratio"  -- raw match_ratio
       "centered"     -- match_ratio minus its graph's mean
       "success_fail" -- 1 / 0 success label, ambiguous rows dropped (classification)
+      "round1"          -- round1_coverage (traced datasets): fraction matched in round 1
+      "round1_centered" -- round1_coverage minus its graph's mean
     Add new labels as new branches here.
     """
     if label == "match_ratio":
@@ -130,6 +151,14 @@ def make_target(df, label, group_column="graph_id"):
         return center_target_by_group(df, group_column=group_column), "match_ratio_centered"
     if label == "success_fail":
         return make_classification_labels(df), "match_success"
+    if label == "round1":
+        return df, "round1_coverage"
+    if label == "round1_centered":
+        centered = center_target_by_group(
+            df, target_column="round1_coverage", group_column=group_column,
+            centered_column="round1_coverage_centered",
+        )
+        return centered, "round1_coverage_centered"
     raise ValueError(f"Unknown label {label!r}")
 
 
@@ -148,7 +177,7 @@ def train_model(
     metrics: r2 / mse / rmse / mae for regression; accuracy / precision /
     recall / f1 / confusion_matrix (/ roc_auc) for classification.
     """
-    X = df.drop(columns=[c for c in (target_column, group_column) if c is not None])
+    X = feature_frame(df, exclude=(target_column, group_column))
     y = df[target_column]
 
     resolved = _resolve_estimator(estimator, random_state)
@@ -212,7 +241,7 @@ def cross_validate_model(
     f1 / roc_auc) plus mean train score. return_train_score=False skips the
     train score.
     """
-    X = df.drop(columns=[c for c in (target_column, group_column) if c is not None])
+    X = feature_frame(df, exclude=(target_column, group_column))
     y = df[target_column]
     groups = df[group_column] if group_column is not None else None
 

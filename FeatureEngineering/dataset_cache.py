@@ -21,7 +21,9 @@ from config import BASE_SEED
 from FeatureEngineering.data import (
     FEATURE_SCHEMA_VERSION,
     generate_grouped_feature_dataset,
+    generate_grouped_traced_dataset,
 )
+from FeatureEngineering.extra_features import EXTRA_FEATURE_VERSION
 
 
 # data/feature_cache/ under the project root.
@@ -78,12 +80,13 @@ def _graph_params(graph_gen_func):
     return params
 
 
-def grouped_dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets):
+def grouped_dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets, traced=False):
     """
     Parameters identifying one grouped dataset; hashed into the cache
-    filename and written to the .meta.json sidecar.
+    filename and written to the .meta.json sidecar. traced=True adds the
+    traced flag and EXTRA_FEATURE_VERSION (untraced fingerprints unchanged).
     """
-    return {
+    meta = {
         "kind": "grouped",
         "graph_gen_func": graph_gen_func.__name__,
         "graph_params": _graph_params(graph_gen_func),
@@ -95,6 +98,10 @@ def grouped_dataset_metadata(graph_gen_func, seeding_funcs, seed_nums, algorithm
         "base_seed": int(BASE_SEED),
         "feature_schema_version": str(FEATURE_SCHEMA_VERSION),
     }
+    if traced:
+        meta["traced"] = True
+        meta["extra_feature_version"] = str(EXTRA_FEATURE_VERSION)
+    return meta
 
 
 def _fingerprint(metadata):
@@ -140,10 +147,13 @@ def build_grouped_training_dataset(
     k_seed_sets,
     cache_dir=DEFAULT_CACHE_DIR,
     overwrite=False,
+    traced=False,
 ):
     """
     Load each generator's grouped dataset from cache, or generate and cache
     it; return them concatenated. overwrite=True forces regeneration.
+    traced=True: same rows plus round1_coverage / round1_correct / seeds /
+    extra_* features (generate_grouped_traced_dataset), in a separate cache file.
     """
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -153,7 +163,7 @@ def build_grouped_training_dataset(
 
     for graph_gen_func in graph_gen_funcs:
         meta = grouped_dataset_metadata(
-            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets
+            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets, traced
         )
         pkl_path, meta_path = _paths(meta, cache_dir)
 
@@ -168,7 +178,8 @@ def build_grouped_training_dataset(
             f"{k_seed_sets} seed sets) -> {pkl_path.name}"
         )
 
-        df = generate_grouped_feature_dataset(
+        generate = generate_grouped_traced_dataset if traced else generate_grouped_feature_dataset
+        df = generate(
             graph_gen_funcs=[graph_gen_func],
             seeding_funcs=seeding_funcs,
             seed_nums=seed_nums,
@@ -202,6 +213,7 @@ def load_grouped_training_dataset(
     n_graphs,
     k_seed_sets,
     cache_dir=DEFAULT_CACHE_DIR,
+    traced=False,
 ):
     """Load cached grouped datasets only; raises FileNotFoundError if one is missing."""
     cache_dir = Path(cache_dir)
@@ -209,7 +221,7 @@ def load_grouped_training_dataset(
 
     for graph_gen_func in graph_gen_funcs:
         meta = grouped_dataset_metadata(
-            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets
+            graph_gen_func, seeding_funcs, seed_nums, algorithms, n_graphs, k_seed_sets, traced
         )
         pkl_path, _ = _paths(meta, cache_dir)
 
