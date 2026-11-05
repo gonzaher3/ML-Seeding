@@ -12,6 +12,8 @@ __pycache__/
 # Cached feature-engineering training datasets (regenerable from config.py +
 # FeatureEngineering; the .meta.json sidecars record how each was built)
 data/feature_cache/
+# Add-on columns computed from the caches (e.g. cheat_* features), same reasoning
+data/extended/
 
 # Distribution / packaging
 build/

@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
-from Experiments import run_experiments
+import networkx as nx
+from Experiments import run_experiments, build_jobs, run_parallel, get_worker_model
 from ExpandWhenStuck import graph_match_percolation
 from config import *
 from utils.Plotting import *
@@ -8,7 +9,7 @@ from utils.SeedingMethods import *
 from utils.Graphs import *
 from FeatureEngineering.data import *
 from FeatureEngineering.dataset_cache import build_grouped_training_dataset
-from FeatureEngineering.model import train_model, cross_validate_model, make_target
+from FeatureEngineering.model import train_model, cross_validate_model, make_target, feature_frame
 from FeatureEngineering.ranking_eval import cross_validate_ranking
 from FeatureEngineering.models.RandomForest import make_random_forest, make_random_forest_classifier
 from FeatureEngineering.models.HistGradientBoosting import make_hist_gradient_boosting
@@ -16,19 +17,84 @@ from FeatureEngineering.models.Ridge import make_ridge
 from FeatureEngineering.models.KNN import make_knn, knn_k_sweep
 
 
-# Runs each seeding method on one generator + algorithm across seed counts; returns plot-ready results.
-def compare_seeding(graph_gen_func, seeding_funcs_list, algorithm, seed_nums_list=SEED_COUNTS, n_trials=TRIALS_PER_SEED_NUMBER, model=None):
-    results = run_experiments(
-        graph_gen_funcs=[graph_gen_func],
-        seeding_funcs=seeding_funcs_list,
-        seed_nums=seed_nums_list,
-        algorithms=[algorithm],
-        n_trials=n_trials,
-        model=model,
+def compare_seeding(graph_gen_func, n_seeds, model, baseline_funcs=(highest_degree_seeds, betweenness_seeds),
+                    n_graphs=200, k_values=(5, 20, 50), base_seed=BASE_SEED + 1):
+    """
+    Paired comparison of seed selection on n_graphs fresh test graphs: every
+    method runs on the same graph pair. Returns one row per graph (see
+    run_seeding_comparison_trial). base_seed differs from BASE_SEED so the test
+    graphs are not the cached training graphs.
+    """
+    jobs = build_jobs(
+        [graph_gen_func], [random_seeds], [n_seeds], [graph_match_percolation], n_graphs,
+        base_seed=base_seed,
     )
+    for job in jobs:
+        job["k_values"] = tuple(k_values)
+        job["baseline_funcs"] = tuple(baseline_funcs)
 
-    results = format_for_plotting(results, "seeding_func")
-    return results
+    rows = run_parallel(jobs, run_seeding_comparison_trial, model=model, label="test graphs")
+    return pd.DataFrame(rows)
+
+
+def run_seeding_comparison_trial(job):
+    """
+    One test graph. Runs the matcher on max(k_values) random seed sets and on
+    each baseline seeder. Row: random = mean over the random sets; model_K /
+    best_K = the model's top pick / the true best among the first K of them;
+    one column per baseline seeder.
+    """
+    np.random.seed(job["seed"])
+    n_seeds = job["seed_count"]
+    G1, G2_shuffled, optimal_perm = job["graph_gen_func"]()
+
+    def match_ratio(seeds_G1, seeds_G2):
+        perm = graph_match_percolation(G1, G2_shuffled, np.column_stack((seeds_G1, seeds_G2)))
+        return np.mean(perm == optimal_perm)
+
+    G1_nx = nx.from_numpy_array(G1)
+    G2_nx = nx.from_numpy_array(G2_shuffled)
+    whole_graph_features, G1_clustering = compute_whole_graph_features(G1_nx, G2_nx)
+
+    # Random candidates: matcher outcome + the same features as the training rows.
+    ratios, feature_rows = [], []
+    for _ in range(max(job["k_values"])):
+        seeds_G1, seeds_G2 = random_seeds(G1, G2_shuffled, n_seeds, optimal_perm)
+        ratios.append(match_ratio(seeds_G1, seeds_G2))
+        features = dict(whole_graph_features)
+        for key, value in compute_single_graph_seed_features(G1_nx, seeds_G1, G1_clustering).items():
+            features[f"G1_{key}"] = value
+        feature_rows.append(features)
+    ratios = np.array(ratios)
+
+    model = get_worker_model()
+    X = pd.DataFrame(feature_rows)
+    scores = model.predict_proba(X)[:, 1] if hasattr(model, "predict_proba") else model.predict(X)
+
+    row = {"graph_id": job["index"], "random": ratios.mean()}
+    for k in job["k_values"]:
+        row[f"model_K{k}"] = ratios[np.argmax(scores[:k])]
+        row[f"best_K{k}"] = ratios[:k].max()
+    for seeding_func in job["baseline_funcs"]:
+        row[seeding_func.__name__] = match_ratio(*seeding_func(G1, G2_shuffled, n_seeds, optimal_perm))
+
+    return job["index"], row
+
+
+def print_seeding_comparison(label, results):
+    """Mean match ratio per method, then model pick minus each baseline (paired over graphs, +/- 95% CI)."""
+    k_values = [int(c[len("model_K"):]) for c in results.columns if c.startswith("model_K")]
+    baselines = [c for c in results.columns
+                 if c != "graph_id" and not c.startswith(("model_K", "best_K"))]
+
+    print(f"\n{label}: mean match ratio over {len(results)} test graphs")
+    print("   " + "  ".join(f"{c}={v:.3f}" for c, v in results.drop(columns="graph_id").mean().items()))
+    for k in k_values:
+        diffs = results[[f"model_K{k}"]].values - results[baselines].values
+        print(f"   model pick of {k} minus: " + ", ".join(
+            f"{b} {d.mean():+.3f} +/- {1.96 * d.std(ddof=1) / np.sqrt(len(d)):.3f}"
+            for b, d in zip(baselines, diffs.T)
+        ))
 
 
 def analyze_seed_count_distributions(df, seed_nums_list=SEED_COUNTS, seed_col="num_seeds", score_col="match_ratio", bins=10, graph_label=None):
@@ -218,6 +284,55 @@ if __name__ == "__main__":
         )
         raise SystemExit
 
+    # Optional: live seed-selection comparison on fresh test graphs for each
+    # cached generator below (label, generator, seed count): random seed sets,
+    # the model's pick among K random sets, and baseline seeders, all on the
+    # same graphs. Saves seeding_comparison.csv + plot, then stops.
+    RUN_SEEDING_COMPARISON = True
+    if RUN_SEEDING_COMPARISON:
+        from FeatureEngineering.dataset_cache import load_grouped_training_dataset
+        from utils.Plotting import _get_run_dir
+        COMPARISON_DATASETS = [
+            # ("ER", gen_ER_graphs, 9),
+            # ("IER beta_b=10", IERGraphs(beta_b=10), 8),
+            # ("IER beta_b=20", IERGraphs(beta_b=20), 10),
+            # ("IER beta_b=30", IERGraphs(beta_b=30), 13),
+            # ("IER beta_b=40", IERGraphs(beta_b=40), 14),
+            # ("IER beta_b=60", IERGraphs(beta_b=60), 22),
+            # ("IER beta_b=100", IERGraphs(beta_b=100), 50),
+            # ("Chung-Lu", gen_chung_lu_graphs, 22),
+            ("PAPER", gen_PAPER_graphs, 12),
+        ]
+        # Test graphs per generator; random seed sets per graph = max(K).
+        COMPARISON_N_GRAPHS = 35
+        COMPARISON_K_VALUES = (5, 10, 25)
+
+        comparisons = []
+        for label, gen, n_seeds in COMPARISON_DATASETS:
+            # Default RF on the centered label, fit on all cached graphs of this generator.
+            data = load_grouped_training_dataset(
+                [gen], SEEDING_FUNCS, [n_seeds], ALGORITHMS, N_GRAPHS, K_SEED_SETS
+            )
+            fit_df, fit_target = make_target(data, "centered", group_column=GROUP_COLUMN)
+            model = make_random_forest().fit(feature_frame(fit_df), fit_df[fit_target])
+            model.set_params(n_jobs=1)  # one thread per pool worker
+
+            res = compare_seeding(
+                gen, n_seeds, model,
+                baseline_funcs=(highest_degree_seeds, betweenness_seeds),
+                n_graphs=COMPARISON_N_GRAPHS, k_values=COMPARISON_K_VALUES,
+            )
+            comparisons.append((f"{label} ({n_seeds} seeds)", res))
+            print_seeding_comparison(comparisons[-1][0], res)
+
+            # Rewritten after each generator so finished ones survive a crash.
+            pd.concat([r.assign(dataset=l) for l, r in comparisons]).to_csv(
+                _get_run_dir() / "seeding_comparison.csv", index=False
+            )
+
+        plot_seeding_comparison(comparisons)
+        raise SystemExit
+
     # Degree plot of one fresh pair from the training generator.
     _example_G1, _example_G2, _ = GRAPH_GEN_FUNCS[0]()
     plot_degree_rank(
@@ -277,7 +392,7 @@ if __name__ == "__main__":
         )
 
     # 3. Fit the model on an 80/20 graph-level split; print holdout metrics and
-    #    top feature importances. `model` is used by step 5.
+    #    top feature importances.
     model, metrics, importance, _ = train_model(
         train_df, ESTIMATOR, target_column=TARGET_COLUMN, group_column=GROUP_COLUMN
     )
@@ -331,15 +446,3 @@ if __name__ == "__main__":
                 df, cv_rank["oof_predictions"], label=plot_label, n_each=3,
             )
             print(extremes.round(4).to_string(index=False))
-
-    # 5. Live trials: random_seeds vs model-guided rf_random_seeds, plotted.
-    #    Note: runs on gen_ER_graphs over SEED_COUNTS, not the training setup.
-    RUN_SEEDING_COMPARISON = False
-    if RUN_SEEDING_COMPARISON:
-        res = compare_seeding(
-            gen_ER_graphs,
-            [random_seeds, rf_random_seeds],
-            graph_match_percolation,
-            model=model,
-        )
-        plot_results(res)

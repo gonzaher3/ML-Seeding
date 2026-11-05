@@ -29,6 +29,7 @@ from sklearn.model_selection import (
 )
 from sklearn.inspection import permutation_importance
 
+from FeatureEngineering.cheater_features import CHEAT_PREFIX
 from FeatureEngineering.data import compute_seed_features
 from config import SUCCESS_THRESHOLD, FAIL_THRESHOLD
 
@@ -50,10 +51,14 @@ NON_FEATURE_COLUMNS = (
 )
 
 
-def feature_frame(df, exclude=()):
-    """df without NON_FEATURE_COLUMNS and any extra `exclude` columns."""
+def feature_frame(df, exclude=(), allow_cheat=False):
+    """
+    df without NON_FEATURE_COLUMNS and any extra `exclude` columns.
+    cheat_* columns (use S2 / the true permutation) are dropped unless allow_cheat=True.
+    """
     drop = set(NON_FEATURE_COLUMNS) | {c for c in exclude if c is not None}
-    return df.drop(columns=[c for c in df.columns if c in drop])
+    return df.drop(columns=[c for c in df.columns
+                            if c in drop or (not allow_cheat and c.startswith(CHEAT_PREFIX))])
 
 
 # --------------------------------------------------------------------------- #

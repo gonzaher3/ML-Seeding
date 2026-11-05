@@ -449,6 +449,64 @@ def plot_variance_shares(datasets, group_col="graph_id", score_col="match_ratio"
     _save_and_close("variance_shares_" + "_".join(_sanitize(l) for l in labels))
 
 
+# Fixed categorical order (slot 1 = blue, 2 = orange, 3 = aqua, ...).
+_CATEGORICAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
+_BASELINE_STYLES = ["-", "-.", ":", "--"]
+
+
+def plot_seeding_comparison(comparisons):
+    """
+    One panel per dataset: mean match ratio vs K for the model's pick among K
+    random seed sets (95% CI band) and the best of those K, plus flat lines for
+    the average random seed set and each baseline seeder.
+
+    comparisons : list of (label, DataFrame) pairs from compare_seeding.
+    """
+    n_cols = min(3, len(comparisons))
+    n_rows = int(np.ceil(len(comparisons) / n_cols))
+    # At least 7.5 in wide so the legend fits above a single panel.
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(max(4.4 * n_cols, 7.5), 3.4 * n_rows + 0.9), squeeze=False)
+
+    for ax, (label, res) in zip(axes.flat, comparisons):
+        k_values = [int(c[len("model_K"):]) for c in res.columns if c.startswith("model_K")]
+        baselines = [c for c in res.columns
+                     if c not in ("graph_id", "random") and not c.startswith(("model_K", "best_K"))]
+        model = res[[f"model_K{k}" for k in k_values]]
+        ci = 1.96 * model.sem()
+
+        ax.axhline(res["random"].mean(), color=_MUTED, linewidth=2, linestyle=":",
+                   label="Random seed set (average)")
+        for i, name in enumerate(baselines):
+            ax.axhline(res[name].mean(), color=_CATEGORICAL[i + 1], linewidth=2,
+                       linestyle=_BASELINE_STYLES[i], label=name.replace("_seeds", "").replace("_", " "))
+        ax.plot(k_values, res[[f"best_K{k}" for k in k_values]].mean(), color=_INK, linewidth=2,
+                linestyle="--", marker="o", markersize=6, label="Best of K (ceiling)")
+        ax.fill_between(k_values, model.mean() - ci, model.mean() + ci,
+                        color=_CATEGORICAL[0], alpha=0.15, linewidth=0)
+        ax.plot(k_values, model.mean(), color=_CATEGORICAL[0], linewidth=2, marker="o",
+                markersize=6, label="Model's pick of K")
+
+        ax.set_xscale("log")
+        ax.set_xticks(k_values)
+        ax.set_xticklabels([str(k) for k in k_values])
+        ax.set_xticks([], minor=True)
+        ax.set_title(label, fontsize=11)
+        ax.grid(color="#e6e5e1", linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+
+    for ax in axes.flat[len(comparisons):]:
+        ax.set_visible(False)
+
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False)
+    fig.supxlabel("K = random seed sets the model chooses from", color=_MUTED)
+    fig.supylabel("Mean match ratio", color=_MUTED)
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.8 / fig.get_figheight()))
+    _save_and_close("seeding_comparison")
+
+
 def plot_extreme_graphs_pred_vs_true(df, y_pred, label="", n_each=3,
                                      group_col="graph_id", score_col="match_ratio"):
     """

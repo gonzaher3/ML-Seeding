@@ -26,14 +26,16 @@ def _init_worker(model):
     set_shared_model(model)
 
 
-def build_jobs(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
+def build_jobs(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials, base_seed=BASE_SEED):
     """
     Creates a list of independent graph matching jobs.
 
     Each job also carries:
       - "index": its position in the list, used to reassemble results in order.
-      - "seed": a deterministic per-job RNG seed derived from BASE_SEED, so
+      - "seed": a deterministic per-job RNG seed derived from base_seed, so
         trials are reproducible no matter how the pool schedules them.
+        Job i gets the same seed for any job count, so pass another base_seed
+        for graphs that must differ from the cached training graphs.
     """
     jobs = []
 
@@ -52,7 +54,7 @@ def build_jobs(graph_gen_funcs, seeding_funcs, seed_nums, algorithms, n_trials):
                         )
 
     # One independent, well-distributed seed per job.
-    per_job_seeds = np.random.SeedSequence(BASE_SEED).generate_state(len(jobs))
+    per_job_seeds = np.random.SeedSequence(base_seed).generate_state(len(jobs))
 
     for index, job in enumerate(jobs):
         job["index"] = index
