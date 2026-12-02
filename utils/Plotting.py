@@ -470,7 +470,7 @@ def plot_seeding_comparison(comparisons):
     for ax, (label, res) in zip(axes.flat, comparisons):
         k_values = [int(c[len("model_K"):]) for c in res.columns if c.startswith("model_K")]
         baselines = [c for c in res.columns
-                     if c not in ("graph_id", "random") and not c.startswith(("model_K", "best_K"))]
+                     if c not in ("graph_id", "random") and not c.startswith(("model_K", "best_K", "rank_"))]
         model = res[[f"model_K{k}" for k in k_values]]
         ci = 1.96 * model.sem()
 
@@ -505,6 +505,62 @@ def plot_seeding_comparison(comparisons):
     fig.supylabel("Mean match ratio", color=_MUTED)
     fig.tight_layout(rect=(0, 0, 1, 1 - 0.8 / fig.get_figheight()))
     _save_and_close("seeding_comparison")
+
+
+def plot_seeding_methods(comparisons):
+    """
+    One panel per dataset, one row per seeding method at a single K (the largest in the
+    results): mean match ratio over test graphs with 95% CI. RF row also shows its average
+    rank among the K sets (1 = best) if rank_K is present. Footnote = paired RF pick minus each method.
+
+    comparisons : list of (label, DataFrame) pairs from compare_seeding.
+    """
+    fig, axes = plt.subplots(1, len(comparisons), figsize=(5.6 * len(comparisons), 4.4),
+                             sharex=True, squeeze=False)
+    lo, hi = np.inf, -np.inf
+    for ax, (label, res) in zip(axes.flat, comparisons):
+        k = max(int(c[len("model_K"):]) for c in res.columns if c.startswith("model_K"))
+        baselines = [c for c in res.columns
+                     if c not in ("graph_id", "random", "dataset") and not c.startswith(("model_K", "best_K", "rank_"))]
+        rows = ([("Random (average)", "random"), (f"RF pick of {k}", f"model_K{k}")]
+                + [(b.replace("_seeds", "").replace("_", " ").capitalize(), b) for b in baselines]
+                + [(f"Best of {k} (ceiling)", f"best_K{k}")])
+        for y, (name, col) in enumerate(reversed(rows)):
+            m, ci = res[col].mean(), 1.96 * res[col].sem()
+            lo, hi = min(lo, m - ci), max(hi, m + ci)
+            is_rf, is_best = col.startswith("model_K"), col.startswith("best_K")
+            color = _CATEGORICAL[0] if is_rf else (_INK if is_best else _MUTED)
+            ax.plot([m - ci, m + ci], [y, y], color=color, linewidth=2, solid_capstyle="round")
+            ax.plot(m, y, "o", markersize=8, color="white" if is_best else color,
+                    markeredgecolor=color, markeredgewidth=2)
+            ax.text(m, y + 0.22, f"{m:.3f}", ha="center", va="bottom", fontsize=8.5, color=_INK)
+            if is_rf and f"rank_K{k}" in res:
+                ax.text(m + ci, y, f"   avg rank {res[f'rank_K{k}'].mean():.1f} of {k}\n"
+                                   f"   (random pick {res[f'rank_random_K{k}'].mean():.1f})",
+                        ha="left", va="center", fontsize=8, color=_INK)
+        ax.set_yticks(range(len(rows)))
+        ax.set_yticklabels([n for n, _ in reversed(rows)], fontsize=9, color=_INK)
+        ax.set_ylim(-0.6, len(rows) - 0.3)
+        ax.set_title(label, fontsize=11, loc="left", color=_INK)
+        ax.grid(axis="x", color="#e6e5e1", linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(axis="y", length=0)
+        diffs = []
+        for name, col in rows:
+            if col.startswith(("model_K", "best_K")):
+                continue
+            d = res[f"model_K{k}"] - res[col]
+            diffs.append(f"  {name.split(' (')[0].lower()}: {d.mean():+.3f} ± {1.96 * d.sem():.3f}")
+        ax.text(0, -0.16, f"RF pick minus (paired over {len(res)} graphs, 95% CI):\n" + "\n".join(diffs),
+                transform=ax.transAxes, fontsize=8, color=_MUTED, va="top")
+    pad = 0.1 * (hi - lo)
+    axes.flat[0].set_xlim(lo - pad, hi + pad)
+    fig.text(0.5, 0.995, "Mean match ratio over test graphs (dot) with 95% CI",
+             ha="center", va="top", color=_MUTED, fontsize=10)
+    fig.subplots_adjust(left=0.14, right=0.98, top=0.88, bottom=0.3, wspace=0.55)
+    _save_and_close("seeding_methods")
 
 
 def plot_extreme_graphs_pred_vs_true(df, y_pred, label="", n_each=3,

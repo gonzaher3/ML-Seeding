@@ -75,6 +75,10 @@ def run_seeding_comparison_trial(job):
     for k in job["k_values"]:
         row[f"model_K{k}"] = ratios[np.argmax(scores[:k])]
         row[f"best_K{k}"] = ratios[:k].max()
+        # Rank among the first k (1 = best; ties share the better rank); rank_random = a random pick's expected rank.
+        ranks = 1 + (ratios[None, :k] > ratios[:k, None]).sum(1)
+        row[f"rank_K{k}"] = int(ranks[np.argmax(scores[:k])])
+        row[f"rank_random_K{k}"] = ranks.mean()
     for seeding_func in job["baseline_funcs"]:
         row[seeding_func.__name__] = match_ratio(*seeding_func(G1, G2_shuffled, n_seeds, optimal_perm))
 
@@ -85,10 +89,15 @@ def print_seeding_comparison(label, results):
     """Mean match ratio per method, then model pick minus each baseline (paired over graphs, +/- 95% CI)."""
     k_values = [int(c[len("model_K"):]) for c in results.columns if c.startswith("model_K")]
     baselines = [c for c in results.columns
-                 if c != "graph_id" and not c.startswith(("model_K", "best_K"))]
+                 if c != "graph_id" and not c.startswith(("model_K", "best_K", "rank_"))]
 
     print(f"\n{label}: mean match ratio over {len(results)} test graphs")
-    print("   " + "  ".join(f"{c}={v:.3f}" for c, v in results.drop(columns="graph_id").mean().items()))
+    print("   " + "  ".join(f"{c}={v:.3f}" for c, v in results.drop(columns="graph_id").mean().items()
+                            if not c.startswith("rank_")))
+    for k in k_values:
+        r = results[f"rank_K{k}"]
+        print(f"   RF pick rank of {k} (1 = best): mean {r.mean():.2f} (random pick {results[f'rank_random_K{k}'].mean():.2f}), "
+              f"median {r.median():.0f}, best set on {(r == 1).mean():.0%} of graphs")
     for k in k_values:
         diffs = results[[f"model_K{k}"]].values - results[baselines].values
         print(f"   model pick of {k} minus: " + ", ".join(
@@ -300,12 +309,12 @@ if __name__ == "__main__":
             # ("IER beta_b=40", IERGraphs(beta_b=40), 14),
             # ("IER beta_b=60", IERGraphs(beta_b=60), 22),
             # ("IER beta_b=100", IERGraphs(beta_b=100), 50),
-            # ("Chung-Lu", gen_chung_lu_graphs, 22),
+            ("Chung-Lu", gen_chung_lu_graphs, 22),
             ("PAPER", gen_PAPER_graphs, 12),
         ]
         # Test graphs per generator; random seed sets per graph = max(K).
-        COMPARISON_N_GRAPHS = 35
-        COMPARISON_K_VALUES = (5, 10, 25)
+        COMPARISON_N_GRAPHS = 100
+        COMPARISON_K_VALUES = (20,)  # = K_SEED_SETS, the training / ranking-eval K
 
         comparisons = []
         for label, gen, n_seeds in COMPARISON_DATASETS:
@@ -330,7 +339,7 @@ if __name__ == "__main__":
                 _get_run_dir() / "seeding_comparison.csv", index=False
             )
 
-        plot_seeding_comparison(comparisons)
+        plot_seeding_methods(comparisons)
         raise SystemExit
 
     # Degree plot of one fresh pair from the training generator.

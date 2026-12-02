@@ -1,0 +1,8 @@
+dataset,pool,rho_rf40,pick_rf40,rho_hd,pick_hd
+Chung-Lu,R100,0.292,0.553,0.278,0.548
+Chung-Lu,degp,0.164,0.572,0.237,0.584
+Chung-Lu,top3n,0.052,0.586,0.149,0.592
+Chung-Lu,pert_deg,0.016,0.577,0.085,0.583
+Chung-Lu,heur,0.046,0.567,0.377,0.599
+Chung-Lu,grasp,0.018,0.591,0.05,0.598
+Chung-Lu,all,0.367,0.587,0.472,0.594
