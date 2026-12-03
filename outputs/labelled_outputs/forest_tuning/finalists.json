@@ -1,0 +1,51 @@
+{
+ "settings": {
+  "T1": {
+   "rows": "RC",
+   "label": "c",
+   "feats": "f66",
+   "msl": 50,
+   "mf": "1.0",
+   "trees": 300,
+   "mono": "none",
+   "seed": 42
+  },
+  "plain": {
+   "rows": "RC",
+   "label": "c",
+   "feats": "f66",
+   "msl": 50,
+   "mf": "sqrt",
+   "trees": 300,
+   "mono": "none",
+   "seed": 42
+  }
+ },
+ "finalists": [
+  [
+   "pick_heur",
+   "T1"
+  ],
+  [
+   "lookahead",
+   "T1"
+  ],
+  [
+   "hc_deg",
+   "T1"
+  ],
+  [
+   "hc_casc",
+   "T1"
+  ],
+  [
+   "lookahead",
+   "plain"
+  ]
+ ],
+ "dev_mean_vs_casc_per_tuned_setting": {
+  "T1": 0.006549999999999999,
+  "T2": 0.002375,
+  "T3": 0.0030125
+ }
+}

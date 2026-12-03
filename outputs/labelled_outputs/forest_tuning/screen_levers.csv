@@ -1,0 +1,57 @@
+dataset,step,pool,rho
+PAPER,"Old forest: 40 features, random sets only",R100,0.2994
+PAPER,"Old forest: 40 features, random sets only",degp,0.2012
+PAPER,"Old forest: 40 features, random sets only",top3n,0.1656
+PAPER,"Old forest: 40 features, random sets only",pert_deg,0.1384
+PAPER,"Old forest: 40 features, random sets only",heur,0.6313
+PAPER,"Old forest: 40 features, random sets only",pert_casc,0.0183
+PAPER,"Old forest: 40 features, random sets only",grasp,0.0348
+PAPER,"66 features, random sets only",R100,0.3968
+PAPER,"66 features, random sets only",degp,0.431
+PAPER,"66 features, random sets only",top3n,0.2869
+PAPER,"66 features, random sets only",pert_deg,0.2415
+PAPER,"66 features, random sets only",heur,0.5943
+PAPER,"66 features, random sets only",pert_casc,0.1231
+PAPER,"66 features, random sets only",grasp,0.0285
+PAPER,66 features + hand-built sets,R100,0.398
+PAPER,66 features + hand-built sets,degp,0.4498
+PAPER,66 features + hand-built sets,top3n,0.2491
+PAPER,66 features + hand-built sets,pert_deg,0.2727
+PAPER,66 features + hand-built sets,heur,0.7062
+PAPER,66 features + hand-built sets,pert_casc,0.2828
+PAPER,66 features + hand-built sets,grasp,0.0952
+PAPER,"+ all features at every split (tuned, T1)",R100,0.3989
+PAPER,"+ all features at every split (tuned, T1)",degp,0.4517
+PAPER,"+ all features at every split (tuned, T1)",top3n,0.357
+PAPER,"+ all features at every split (tuned, T1)",pert_deg,0.3172
+PAPER,"+ all features at every split (tuned, T1)",heur,0.709
+PAPER,"+ all features at every split (tuned, T1)",pert_casc,0.2969
+PAPER,"+ all features at every split (tuned, T1)",grasp,0.1541
+Chung-Lu,"Old forest: 40 features, random sets only",R100,0.2922
+Chung-Lu,"Old forest: 40 features, random sets only",degp,0.1548
+Chung-Lu,"Old forest: 40 features, random sets only",top3n,0.0523
+Chung-Lu,"Old forest: 40 features, random sets only",pert_deg,0.0136
+Chung-Lu,"Old forest: 40 features, random sets only",heur,0.0095
+Chung-Lu,"Old forest: 40 features, random sets only",pert_casc,-0.0278
+Chung-Lu,"Old forest: 40 features, random sets only",grasp,0.0179
+Chung-Lu,"66 features, random sets only",R100,0.3104
+Chung-Lu,"66 features, random sets only",degp,0.2447
+Chung-Lu,"66 features, random sets only",top3n,0.117
+Chung-Lu,"66 features, random sets only",pert_deg,0.0623
+Chung-Lu,"66 features, random sets only",heur,0.3932
+Chung-Lu,"66 features, random sets only",pert_casc,0.0152
+Chung-Lu,"66 features, random sets only",grasp,0.0328
+Chung-Lu,66 features + hand-built sets,R100,0.3172
+Chung-Lu,66 features + hand-built sets,degp,0.2568
+Chung-Lu,66 features + hand-built sets,top3n,0.0928
+Chung-Lu,66 features + hand-built sets,pert_deg,0.0921
+Chung-Lu,66 features + hand-built sets,heur,0.4864
+Chung-Lu,66 features + hand-built sets,pert_casc,0.101
+Chung-Lu,66 features + hand-built sets,grasp,0.068
+Chung-Lu,"+ all features at every split (tuned, T1)",R100,0.3141
+Chung-Lu,"+ all features at every split (tuned, T1)",degp,0.2399
+Chung-Lu,"+ all features at every split (tuned, T1)",top3n,0.108
+Chung-Lu,"+ all features at every split (tuned, T1)",pert_deg,0.0969
+Chung-Lu,"+ all features at every split (tuned, T1)",heur,0.4969
+Chung-Lu,"+ all features at every split (tuned, T1)",pert_casc,0.1006
+Chung-Lu,"+ all features at every split (tuned, T1)",grasp,0.0745

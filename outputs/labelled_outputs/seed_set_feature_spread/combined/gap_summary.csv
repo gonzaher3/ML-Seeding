@@ -1,0 +1,90 @@
+generator,feature,label,kind,median_gap_random_only,median_gap_all40,p90_gap_all40
+PAPER,G1_avg_seed_deg,mean seed degree,a_exact,0.6749420925533489,0.24747061829330613,0.34069478908188583
+PAPER,G1_max_seed_deg,max seed degree,a_exact,0.5,0.46808510638297873,0.6957298136645963
+PAPER,G1_min_seed_deg,min seed degree,a_exact,0.8888888888888888,0.4772727272727273,0.625
+PAPER,G1_seed_deg_std,SD of seed degrees,a_exact,0.5119523076238182,0.2843743921723372,0.48581292896166084
+PAPER,G1_avg_seed_neighbor_deg,mean neighbour degree of seeds,a_exact,0.6828907793246957,0.5162894310692536,0.6252416766613086
+PAPER,extra_seed_harmonic_mean,mean harmonic centrality of seeds,a_exact,0.45590843440670437,0.17765610310779642,0.22863953702711928
+PAPER,G1_avg_seed_clustering,mean seed clustering,a_exact,0.7994294491990344,0.4690265486725663,0.5714285714285715
+PAPER,G1_seed_clustering_std,SD of seed clustering,a_exact,0.47495518814766835,0.39172968532081465,0.4911211069506972
+PAPER,extra_seeds_deg_le1,seeds with degree <= 1,a_exact,0.75,0.3333333333333333,0.4166666666666667
+PAPER,G1_avg_seed_pairwise_dist,mean seed-to-seed distance,b_estimate,0.42036057432797147,0.19423520723714566,0.2571520440973815
+PAPER,G1_max_seed_pairwise_dist,max seed-to-seed distance,b_estimate,0.5,0.2857142857142857,0.3333333333333333
+PAPER,G1_min_seed_pairwise_dist,min seed-to-seed distance,b_estimate,0.5,0.5,0.5
+PAPER,G1_seed_exposure,exposure (fraction of vertices next to a seed),b_estimate,0.648380355276907,0.26520079401435337,0.36148541534559286
+PAPER,G1_avg_dist_to_seeds,mean distance to nearest seed,b_estimate,0.4665155111803719,0.166560779330792,0.22537329238589424
+PAPER,G1_std_dist_to_seeds,SD of distance to nearest seed,b_estimate,0.34532098143860723,0.1992036422526598,0.2684480637432216
+PAPER,G1_max_dist_to_seeds,max distance to nearest seed,b_estimate,0.5,0.5,1.0
+PAPER,extra_nearest_seed_dist_reachable,mean distance to nearest seed (reachable vertices),b_estimate,0.4665155111803719,0.166560779330792,0.22537329238589424
+PAPER,extra_three_hop_seed_count,seeds within 3 hops of a vertex (mean),b_estimate,0.4926215647865975,0.16652875941275716,0.23204292460994477
+PAPER,G1_avg_seed_two_hop_size,seeds' 2-hop neighbourhood size (mean),b_estimate,0.6047384458762168,0.25488259969492266,0.33803246596412734
+PAPER,extra_seed_nonseed_deg_mean,seed degree to non-seeds (mean),b_estimate,0.6516946778711483,0.2066740823136819,0.28305922712138026
+PAPER,extra_seed_seed_edges,seed-seed edges,b_estimate,0.8461538461538461,0.3333333333333333,0.46153846153846156
+PAPER,extra_strong2,non-seeds with >= 2 seed neighbours (strong2),b_estimate,0.7857142857142857,0.36666666666666664,0.4666666666666667
+PAPER,extra_strong3,non-seeds with >= 3 seed neighbours (strong3),b_estimate,0.5,0.5,0.5
+PAPER,extra_max_seed_nbrs,max seed neighbours of a non-seed,b_estimate,0.6363636363636364,0.4,0.625
+PAPER,extra_witness_overlap,witness overlap,b_estimate,0.7249401913875598,0.49545574288724975,0.5988429353778751
+PAPER,extra_witness_pair_mass,witness pair mass,b_estimate,0.7734604105571847,0.33333333333333337,0.4848484848484849
+PAPER,extra_adamic_adar,Adamic-Adar over seed pairs,b_estimate,0.7883551094841696,0.36589709707424356,0.4911234579343376
+PAPER,G1_avg_seed_pair_jaccard,seed-pair neighbourhood Jaccard,b_estimate,0.9195499773857982,0.8019984092264864,0.8912719298245615
+PAPER,G1_seed_coverage_entropy,seed coverage entropy,b_estimate,0.6524031739510667,0.22741204104998866,0.3177393462505857
+PAPER,G1_seed_signature_entropy,seed-signature entropy,b_estimate,0.5944744514972271,0.2092937854718443,0.2839090275187856
+PAPER,G1_seed_signature_entropy_active,seed-signature entropy (vertices touching >= 2 seeds),b_estimate,0.40553632092392855,0.22649743621572524,0.25121759366084234
+PAPER,extra_signature_unique_r3,vertices with a unique seed-distance signature,b_estimate,0.38986258474447444,0.15157724788872334,0.20800291970802917
+PAPER,extra_crowding_pairs,crowding (seed pairs),b_estimate,0.5789473684210527,0.5789473684210527,0.6862745098039216
+PAPER,extra_cascade_r2_step2,"2-neighbour cascade, size after 2 steps",b_estimate,0.7377049180327868,0.48214285714285715,0.6268909688843917
+PAPER,extra_cascade_r2_step3,"2-neighbour cascade, size after 3 steps",b_estimate,0.7429882044560945,0.40594059405940597,0.5647058823529412
+PAPER,extra_cascade_r2_final,"2-neighbour cascade, final size",b_estimate,0.893491124260355,0.8791050628737446,0.9247144647955985
+PAPER,extra_cascade_r2_steps,"2-neighbour cascade, number of steps",b_estimate,0.3333333333333333,0.1875,0.2919117647058824
+PAPER,extra_cascade_r3_step2,"3-neighbour cascade, size after 2 steps",b_estimate,0.5,0.33333333333333365,0.5
+PAPER,extra_cascade_r3_final,"3-neighbour cascade, final size",b_estimate,0.5,0.33333333333333365,0.5
+PAPER,extra_cascade_r3_steps,"3-neighbour cascade, number of steps",b_estimate,0.5,0.5,0.5
+PAPER,extra_W2_edges,edges among likely early matches (W2),b_estimate,0.6666666666666666,0.5,0.6930769230769233
+PAPER,extra_W3_W2_edges,edges W3-W2,b_estimate,1.0,0.5,1.0
+PAPER,extra_next_ge3,next vertices with >= 3 likely-match neighbours,b_estimate,0.6666666666666666,0.5,1.0
+PAPER,extra_crowding_deg,crowding (seed degrees),b_estimate,0.5507200182123383,0.2881383814178098,0.4512400991661631
+Chung-Lu,G1_avg_seed_deg,mean seed degree,a_exact,0.5323540606941417,0.17447345326897767,0.22661530530415855
+Chung-Lu,G1_max_seed_deg,max seed degree,a_exact,0.3888888888888889,0.3060200668896321,0.5521072796934867
+Chung-Lu,G1_min_seed_deg,min seed degree,a_exact,0.8333333333333334,0.3333333333333333,0.5
+Chung-Lu,G1_seed_deg_std,SD of seed degrees,a_exact,0.41886374347098176,0.3579495811339877,0.4430981105456671
+Chung-Lu,G1_avg_seed_neighbor_deg,mean neighbour degree of seeds,a_exact,0.6221587740908583,0.48687258133280864,0.5903865692814968
+Chung-Lu,extra_seed_harmonic_mean,mean harmonic centrality of seeds,a_exact,0.6270898971760175,0.33811979647122903,0.4080961989890129
+Chung-Lu,G1_avg_seed_clustering,mean seed clustering,a_exact,0.7429620563035495,0.42226885699560057,0.5328829866094438
+Chung-Lu,G1_seed_clustering_std,SD of seed clustering,a_exact,0.470240082837944,0.43682399927535276,0.6316077138471443
+Chung-Lu,extra_seeds_deg_le1,seeds with degree <= 1,a_exact,0.6363636363636364,0.2727272727272727,0.36363636363636365
+Chung-Lu,extra_seeds_outside_lcc,seeds outside the largest component,a_exact,0.8181818181818182,0.45454545454545453,0.5454545454545454
+Chung-Lu,G1_avg_seed_pairwise_dist,mean seed-to-seed distance,b_estimate,0.5181308218296523,0.3111645021570783,0.3618835011358219
+Chung-Lu,G1_max_seed_pairwise_dist,max seed-to-seed distance,b_estimate,0.6,0.18181818181818182,0.2727272727272727
+Chung-Lu,G1_min_seed_pairwise_dist,min seed-to-seed distance,b_estimate,0.5,0.5,0.6666666666666666
+Chung-Lu,G1_seed_exposure,exposure (fraction of vertices next to a seed),b_estimate,0.435483870967742,0.1951219512195122,0.23770491803278687
+Chung-Lu,G1_avg_dist_to_seeds,mean distance to nearest seed,b_estimate,0.9480700939279914,0.9447647557449391,0.9469984806596329
+Chung-Lu,G1_std_dist_to_seeds,SD of distance to nearest seed,b_estimate,0.9139388615573053,0.5114502188191128,0.660876989417721
+Chung-Lu,G1_max_dist_to_seeds,max distance to nearest seed,b_estimate,1.0,0.9923664122137404,0.9974476747220627
+Chung-Lu,extra_nearest_seed_dist_reachable,mean distance to nearest seed (reachable vertices),b_estimate,0.7008793439228318,0.3871377943638472,0.49171584640562904
+Chung-Lu,extra_three_hop_seed_count,seeds within 3 hops of a vertex (mean),b_estimate,0.4846616271366926,0.21776157618658898,0.26631917602802585
+Chung-Lu,G1_avg_seed_two_hop_size,seeds' 2-hop neighbourhood size (mean),b_estimate,0.4896681115352267,0.2148980520529043,0.2662087203302374
+Chung-Lu,extra_seed_nonseed_deg_mean,seed degree to non-seeds (mean),b_estimate,0.48275862068965514,0.20270270270270274,0.26474131821403263
+Chung-Lu,extra_seed_seed_edges,seed-seed edges,b_estimate,0.8275862068965517,0.3793103448275862,0.5
+Chung-Lu,extra_strong2,non-seeds with >= 2 seed neighbours (strong2),b_estimate,0.7837837837837838,0.3170731707317073,0.3878684807256236
+Chung-Lu,extra_strong3,non-seeds with >= 3 seed neighbours (strong3),b_estimate,0.5,0.42857142857142855,0.6666666666666666
+Chung-Lu,extra_max_seed_nbrs,max seed neighbours of a non-seed,b_estimate,0.5,0.3333333333333333,0.4461538461538465
+Chung-Lu,extra_witness_overlap,witness overlap,b_estimate,0.5686076250520431,0.31605016587657414,0.4107293576629564
+Chung-Lu,extra_witness_pair_mass,witness pair mass,b_estimate,0.7619047619047619,0.3488372093023256,0.4444444444444444
+Chung-Lu,extra_adamic_adar,Adamic-Adar over seed pairs,b_estimate,0.7897604853464226,0.3541864352989311,0.45367113757632643
+Chung-Lu,G1_avg_seed_pair_jaccard,seed-pair neighbourhood Jaccard,b_estimate,0.5311237095237369,0.3391088495127567,0.4707640240949513
+Chung-Lu,G1_seed_coverage_entropy,seed coverage entropy,b_estimate,0.46654821429379184,0.1990725785291047,0.24883026852760123
+Chung-Lu,G1_seed_signature_entropy,seed-signature entropy,b_estimate,0.424598353698338,0.20621603916394204,0.24896115593128726
+Chung-Lu,G1_seed_signature_entropy_active,seed-signature entropy (vertices touching >= 2 seeds),b_estimate,0.3960945448120632,0.1901143926833905,0.27045234489394365
+Chung-Lu,extra_signature_unique_r3,vertices with a unique seed-distance signature,b_estimate,0.5390334572490707,0.28522858462248907,0.39327684656474493
+Chung-Lu,extra_crowding_pairs,crowding (seed pairs),b_estimate,0.7142857142857143,0.7142857142857143,0.8307909604519774
+Chung-Lu,extra_cascade_r2_step2,"2-neighbour cascade, size after 2 steps",b_estimate,0.7540983606557377,0.36986301369863017,0.49012280701754396
+Chung-Lu,extra_cascade_r2_step3,"2-neighbour cascade, size after 3 steps",b_estimate,0.7642276422764227,0.32126474442988195,0.42502873563218396
+Chung-Lu,extra_cascade_r2_final,"2-neighbour cascade, final size",b_estimate,0.6193064182194616,0.34242852888624176,0.5809163788046667
+Chung-Lu,extra_cascade_r2_steps,"2-neighbour cascade, number of steps",b_estimate,0.3142857142857143,0.22580645161290322,0.4
+Chung-Lu,extra_cascade_r3_step2,"3-neighbour cascade, size after 2 steps",b_estimate,0.6000000000000003,0.4285714285714291,0.6666666666666664
+Chung-Lu,extra_cascade_r3_final,"3-neighbour cascade, final size",b_estimate,0.6000000000000003,0.44444444444444425,0.666666666666667
+Chung-Lu,extra_cascade_r3_steps,"3-neighbour cascade, number of steps",b_estimate,0.5,0.5,1.0
+Chung-Lu,extra_W2_edges,edges among likely early matches (W2),b_estimate,0.8,0.6,0.8
+Chung-Lu,extra_W3_W2_edges,edges W3-W2,b_estimate,1.0,1.0,1.0
+Chung-Lu,extra_next_ge3,next vertices with >= 3 likely-match neighbours,b_estimate,0.75,0.5,1.0
+Chung-Lu,extra_crowding_deg,crowding (seed degrees),b_estimate,0.432917914779351,0.20792337414602602,0.3096472452068769

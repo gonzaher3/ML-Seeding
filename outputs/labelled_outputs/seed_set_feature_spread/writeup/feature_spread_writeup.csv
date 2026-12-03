@@ -1,0 +1,5 @@
+generator,feature,median_coverage
+PAPER,G1_avg_seed_deg,0.213
+PAPER,extra_cascade_r2_step3,0.25
+Chung-Lu,G1_avg_seed_deg,0.194
+Chung-Lu,extra_cascade_r2_step3,0.214
