@@ -1,0 +1,14 @@
+{
+ "Wikipedia": {
+  "k": 270,
+  "rule": "closest to 0.5"
+ },
+ "C. elegans": {
+  "k": 63,
+  "rule": "fallback: largest SD (0.5 not reached by n/4)"
+ },
+ "Enron": {
+  "k": 3,
+  "rule": "closest to 0.5"
+ }
+}

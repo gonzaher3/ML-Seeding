@@ -1,0 +1,9 @@
+dataset,technique,old,new,gain,ci
+PAPER,Hill climb from highest degree (forest),0.694,0.743,0.0489,0.0171
+PAPER,Greedy cascade + forest lookahead,0.7302,0.7457,0.0155,0.0162
+PAPER,Forest picks among 16 heuristic sets,0.6744,0.7312,0.0569,0.0195
+PAPER,Forest picks best of 20 random sets,0.5787,0.5829,0.0042,0.0216
+Chung-Lu,Hill climb from highest degree (forest),0.6016,0.6763,0.0747,0.0076
+Chung-Lu,Greedy cascade + forest lookahead,0.6665,0.6714,0.0049,0.0056
+Chung-Lu,Forest picks among 16 heuristic sets,0.5873,0.6683,0.0811,0.009
+Chung-Lu,Forest picks best of 20 random sets,0.5805,0.5868,0.0062,0.0109

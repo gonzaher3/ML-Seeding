@@ -60,6 +60,11 @@ def load_graph(gen, graph_seed):
     """Regenerate a graph pair exactly as build_jobs / compare_seeding do, plus per-graph context."""
     np.random.seed(graph_seed)
     G1, G2, perm = gen()
+    return graph_dict(G1, G2, perm, graph_seed)
+
+
+def graph_dict(G1, G2, perm, graph_seed):
+    """Per-graph context used by the seeding code, for any graph pair (G2 shuffled, perm = truth)."""
     G1_nx, G2_nx = nx.from_numpy_array(G1), nx.from_numpy_array(G2)
     whole, clustering = compute_whole_graph_features(G1_nx, G2_nx)
     ctx = compute_graph_context(G1)

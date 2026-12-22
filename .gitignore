@@ -32,3 +32,5 @@ wheels/
 # Third-party SeedGNN (GNN model to try next) -- its own git clone, not ours.
 # Source: https://github.com/Leron33/SeedGNN at commit 721fb7b, cloned into seedgnn/SeedGNN.
 seedgnn/
+# Real graph pairs (third-party, re-downloaded by: python -m investigations.real_graphs fetch)
+data/real/

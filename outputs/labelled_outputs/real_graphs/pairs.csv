@@ -1,0 +1,4 @@
+pair,G1,G2,n_raw,n,edges_G1,edges_G2,shared_edges,shared_share_G1,shared_share_G2,edge_correlation,mean_deg_G1,max_deg_G1,mean_deg_G2,max_deg_G2,isolated_G1,isolated_G2,clustering_G1,int16_mask_n,padded_n,int16_mask_padded
+C. elegans,A_elegans_chem,A_elegans_gap,279,253,1695,514,188,0.1109,0.3658,0.1783,13.3992,82,4.0632,40,0,0,0.3225,1527,310,-30564
+Enron,A_enron_week130,A_enron_week131,184,145,377,363,331,0.878,0.9118,0.8909,5.2,79,5.0069,78,0,0,0.3756,-21025,174,-30276
+Wikipedia,A_wiki_english,A_wiki_french,1382,1323,18516,14973,7952,0.4295,0.5311,0.4675,27.9909,372,22.6349,334,0,0,0.2998,19143,1342,-31492

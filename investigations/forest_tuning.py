@@ -941,16 +941,20 @@ def stage_overlap_sets(*cases, n_graphs=200):
 def overlap_matrix(case):
     """Mean share of shared seeds for each pair of FINAL_LABELS methods over the test graphs; 'random' = mean over
     the graph's 20 random sets (random vs random: mean over pairs of different random sets)."""
-    k = CASES[case][1]
     test = pd.read_pickle(test_path(case)).drop_duplicates(["graph", "method"])
     seeds = test.pivot(index="graph", columns="method", values="seeds")
     extra = pd.read_pickle(overlap_path(case)).set_index("graph")
     seeds["pick20:T1"] = extra["pick20:T1"]
-    meths = list(FINAL_LABELS)
+    return overlap_table(seeds, extra["rand"], CASES[case][1])
+
+
+def overlap_table(seeds, rand_sets, k, meths=None):
+    """seeds: graph x method seed strings; rand_sets: graph -> list of the graph's random-set seed strings."""
+    meths = meths or list(FINAL_LABELS)
     tot = np.zeros((len(meths), len(meths)))
     for gr, row in seeds.iterrows():
         sets = {m: set(row[m].split()) for m in meths if m != "random"}
-        rand = [set(s.split()) for s in extra.loc[gr, "rand"]]
+        rand = [set(s.split()) for s in rand_sets.loc[gr]]
         for i, a in enumerate(meths):
             for j, b in enumerate(meths):
                 if a == "random" and b == "random":
@@ -963,8 +967,9 @@ def overlap_matrix(case):
     return pd.DataFrame(tot / len(seeds), index=meths, columns=meths)
 
 
-def plot_methods_overlap(case, m, ov, path):
-    """Left: test-method dot plot; right: lower-triangle seed-overlap heatmap, rows aligned with the dot plot."""
+def plot_methods_overlap(case, m, ov, path, k=None, matcher=None):
+    """Left: test-method dot plot; right: lower-triangle seed-overlap heatmap, rows aligned with the dot plot.
+    k / matcher: seed count (default: the family's) and matcher name shown in the title (default: none)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -1019,8 +1024,9 @@ def plot_methods_overlap(case, m, ov, path):
     hx.set_title("Seed overlap: share of seeds two methods have in common", loc="left", fontsize=11, color=INK)
     hx.text(len(cols) - 0.4, n - 1.0, f"two random sets share\n{ov.loc['random', 'random']:.0%} by chance",
             ha="right", va="center", fontsize=8, color=MUTED)
-    k = CASES[case][1]
-    fig.suptitle(f"{case} ({k} seeds), 200 fresh test graphs: how well each method does, and how similar their seed sets are",
+    k = k or CASES[case][1]
+    head = f"{case} ({k} seeds)" + (f", {matcher} matching" if matcher else "")
+    fig.suptitle(f"{head}, 200 fresh test graphs: how well each method does, and how similar their seed sets are",
                  x=0.01, ha="left", fontsize=12, color=INK)
     fig.text(0.01, 0.01, f"Overlap = shared seeds / {k}, averaged over the 200 graphs. 'Random' = average over the "
              "graph's 20 random sets. F = guided by the tuned forest.", color=MUTED, fontsize=8)
@@ -1038,7 +1044,8 @@ def stage_methods_overlap():
         print(case, "\n", (ov * 100).round(0).to_string())
 
 
-def plot_old_new(panels, path):
+def plot_old_new(panels, path, title="Same seeding techniques, old forest vs new forest "
+                                     "(200 fresh test graphs per generator)"):
     """Per old technique: old forest (hollow) -> tuned forest (filled); text = paired gain ± 95% CI."""
     import matplotlib
     matplotlib.use("Agg")
@@ -1075,8 +1082,7 @@ def plot_old_new(panels, path):
                                label="Old forest (40 features, random sets only)"),
                         Line2D([], [], ls="", marker="o", ms=8, color="#257de0", label="New forest (tuned)")],
                loc="upper center", ncol=2, frameon=False, fontsize=9, labelcolor=INK, bbox_to_anchor=(0.5, 0.93))
-    fig.suptitle("Same seeding techniques, old forest vs new forest (200 fresh test graphs per generator)",
-                 x=0.01, ha="left", fontsize=12, color=INK)
+    fig.suptitle(title, x=0.01, ha="left", fontsize=12, color=INK)
     fig.text(0.01, 0.01, "Number = paired gain of the new forest over the old one (± 95% CI over graphs).",
              color=MUTED, fontsize=8)
     fig.tight_layout(rect=(0, 0.04, 1, 0.86))

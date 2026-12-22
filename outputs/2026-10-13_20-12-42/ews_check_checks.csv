@@ -1,0 +1,37 @@
+graph,check,passed,total
+"ER (deg 24.0, 9 seeds)",round1_identical,500,500
+"ER (deg 24.0, 9 seeds)",repo_copy_ok,100,100
+"ER (deg 24.0, 9 seeds)",paper_round1_ok,100,100
+"ER (deg 24.0, 9 seeds)",matches_reference,3,3
+"sparse ER (p=0.01) (deg 4.1, 50 seeds)",round1_identical,500,500
+"sparse ER (p=0.01) (deg 4.1, 50 seeds)",repo_copy_ok,100,100
+"sparse ER (p=0.01) (deg 4.1, 50 seeds)",paper_round1_ok,100,100
+"sparse ER (p=0.01) (deg 4.1, 50 seeds)",matches_reference,3,3
+"IER b10 (deg 36.4, 8 seeds)",round1_identical,500,500
+"IER b10 (deg 36.4, 8 seeds)",repo_copy_ok,100,100
+"IER b10 (deg 36.4, 8 seeds)",paper_round1_ok,100,100
+"IER b10 (deg 36.4, 8 seeds)",matches_reference,3,3
+"IER b20 (deg 19.1, 10 seeds)",round1_identical,500,500
+"IER b20 (deg 19.1, 10 seeds)",repo_copy_ok,100,100
+"IER b20 (deg 19.1, 10 seeds)",paper_round1_ok,100,100
+"IER b20 (deg 19.1, 10 seeds)",matches_reference,3,3
+"IER b30 (deg 12.9, 13 seeds)",round1_identical,500,500
+"IER b30 (deg 12.9, 13 seeds)",repo_copy_ok,100,100
+"IER b30 (deg 12.9, 13 seeds)",paper_round1_ok,100,100
+"IER b30 (deg 12.9, 13 seeds)",matches_reference,3,3
+"IER b40 (deg 9.8, 14 seeds)",round1_identical,500,500
+"IER b40 (deg 9.8, 14 seeds)",repo_copy_ok,100,100
+"IER b40 (deg 9.8, 14 seeds)",paper_round1_ok,100,100
+"IER b40 (deg 9.8, 14 seeds)",matches_reference,3,3
+"IER b60 (deg 6.5, 22 seeds)",round1_identical,500,500
+"IER b60 (deg 6.5, 22 seeds)",repo_copy_ok,100,100
+"IER b60 (deg 6.5, 22 seeds)",paper_round1_ok,100,100
+"IER b60 (deg 6.5, 22 seeds)",matches_reference,3,3
+"IER b100 (deg 3.9, 50 seeds)",round1_identical,500,500
+"IER b100 (deg 3.9, 50 seeds)",repo_copy_ok,100,100
+"IER b100 (deg 3.9, 50 seeds)",paper_round1_ok,100,100
+"IER b100 (deg 3.9, 50 seeds)",matches_reference,3,3
+"PAPER (deg 4.0, 12 seeds)",round1_identical,500,500
+"PAPER (deg 4.0, 12 seeds)",repo_copy_ok,100,100
+"PAPER (deg 4.0, 12 seeds)",paper_round1_ok,100,100
+"PAPER (deg 4.0, 12 seeds)",matches_reference,3,3
