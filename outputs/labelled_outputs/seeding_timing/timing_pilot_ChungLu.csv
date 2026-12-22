@@ -1,0 +1,10 @@
+case,graph,method,seconds,prep_s,forest_evals,same_as_test
+Chung-Lu,0,random,0.0002190000013797544,0.0,0,
+Chung-Lu,0,betweenness,0.43918660000053933,0.0,0,True
+Chung-Lu,0,deg_top,0.0003890999942086637,0.0,0,True
+Chung-Lu,0,casc_t3,0.16819129999930738,0.0,0,True
+Chung-Lu,0,pick20:T1,0.28290109999943525,0.10178579999774229,20,True
+Chung-Lu,0,pick_heur:T1,6.013123800003086,0.09835000000020955,16,True
+Chung-Lu,0,lookahead:T1,9.012563899996167,0.10957209999469342,88,True
+Chung-Lu,0,hc_deg:T1,2.951096700002381,0.09901990000071237,281,True
+Chung-Lu,0,matcher_run,0.22560879999946337,0.0,0,
